@@ -1,7 +1,7 @@
 (function () {
   "use strict";
-  if (window.__lsVoicePrintBackV3210) return;
-  window.__lsVoicePrintBackV3210 = true;
+  if (window.__lsVoicePrintBackV3211) return;
+  window.__lsVoicePrintBackV3211 = true;
 
   const PREF_KEY = "ls_pw_voice_enhance_v3";
   let voices = [];
@@ -176,7 +176,7 @@
     if (infoEl) {
       const has = (code) => voices.some(v => v.lang.toLowerCase().startsWith(code));
       const eng = engineInfo.defaultEngineLabel || "Device TTS";
-      infoEl.textContent = `v3.2.10 ? ${eng} (${voices.length} voices) | EN ${has("en") ? "?" : "?"} ? TE ${has("te") ? "?" : "?"} ? HI ${has("hi") ? "?" : "?"}`;
+      infoEl.textContent = `v3.2.11 ? ${eng} (${voices.length} voices) | EN ${has("en") ? "?" : "?"} ? TE ${has("te") ? "?" : "?"} ? HI ${has("hi") ? "?" : "?"}`;
     }
   }
 
