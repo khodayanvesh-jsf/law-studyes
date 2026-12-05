@@ -1,7 +1,7 @@
 (function () {
   "use strict";
-  if (window.__lsVoicePrintBackV329) return;
-  window.__lsVoicePrintBackV329 = true;
+  if (window.__lsVoicePrintBackV3210) return;
+  window.__lsVoicePrintBackV3210 = true;
 
   const PREF_KEY = "ls_pw_voice_enhance_v3";
   let voices = [];
@@ -176,7 +176,7 @@
     if (infoEl) {
       const has = (code) => voices.some(v => v.lang.toLowerCase().startsWith(code));
       const eng = engineInfo.defaultEngineLabel || "Device TTS";
-      infoEl.textContent = `v3.2.9 ? ${eng} (${voices.length} voices) | EN ${has("en") ? "?" : "?"} ? TE ${has("te") ? "?" : "?"} ? HI ${has("hi") ? "?" : "?"}`;
+      infoEl.textContent = `v3.2.10 ? ${eng} (${voices.length} voices) | EN ${has("en") ? "?" : "?"} ? TE ${has("te") ? "?" : "?"} ? HI ${has("hi") ? "?" : "?"}`;
     }
   }
 
@@ -233,6 +233,8 @@ svg, img { max-width: 100%; height: auto; page-break-inside: avoid; }
   }
 
   function triggerA4Download(title, bodyHtml) {
+    const svc = nativeSvc();
+    if (svc && typeof svc.savePdfA4 === "function") { svc.savePdfA4(title, buildA4Html(title, bodyHtml)); return; }
     const blob = new Blob([buildA4Html(title, bodyHtml)], { type: "text/html;charset=utf-8" });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
@@ -279,7 +281,7 @@ svg, img { max-width: 100%; height: auto; page-break-inside: avoid; }
         <label class="ls-pr-opt"><input type="radio" name="lsPrScope" value="unit"> <span>Whole Unit (All Topics in Unit)</span></label>
         <div class="ls-pr-btns">
           <button type="button" class="primary" id="lsPrDoPrint">Print / Save A4 PDF</button>
-          <button type="button" id="lsPrDoDownload">Download A4 File</button>
+          <button type="button" id="lsPrDoDownload">Save A4 .PDF to Device</button>
         </div>
       </div>
     `;
@@ -491,7 +493,7 @@ svg, img { max-width: 100%; height: auto; page-break-inside: avoid; }
       document.getElementById("lsPwTestVoiceBtn").onclick = testSelectedVoice;
       document.getElementById("lsPwDownloadVoicesBtn").onclick = () => {
         const svc = nativeSvc();
-        if (svc && svc.openVoiceInstaller) { setCaption("Opening device TTS voice installer..."); svc.openVoiceInstaller(); }
+        if (svc && svc.openVoiceInstaller) { setCaption("In Android Settings: tap Install voice data -> pick language -> press Back."); svc.openVoiceInstaller(); }
         else setCaption("Open Android Settings > Accessibility > Text-to-Speech to download voices.");
       };
       document.getElementById("lsPwTtsSettingsBtn").onclick = () => {
