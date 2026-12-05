@@ -1,10 +1,11 @@
 (function () {
   "use strict";
-  if (window.__lsVoicePlayerEnhanceV328) return;
-  window.__lsVoicePlayerEnhanceV328 = true;
+  if (window.__lsVoicePrintBackV328) return;
+  window.__lsVoicePrintBackV328 = true;
 
-  const PREF_KEY = "ls_pw_voice_enhance_v1";
+  const PREF_KEY = "ls_pw_voice_enhance_v2";
   let voices = [];
+  let engineInfo = { defaultEngineLabel: "Device TTS", engines: [] };
   let stopFlag = false;
   let activeAudio = null;
 
@@ -14,9 +15,37 @@
   function savePrefs(p) {
     try { localStorage.setItem(PREF_KEY, JSON.stringify(p)); } catch (_) {}
   }
-  function capTts() {
-    return window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.TextToSpeech;
-  }
+  function nativeSvc() { return window.LSNativeTtsService || null; }
+  function capTts() { return window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.TextToSpeech; }
+
+  // 1) Android Back Button Handler (never exits unexpectedly)
+  window.__lsHandleAndroidBack = function () {
+    const printModal = document.getElementById("lsTopicPrintModal");
+    if (printModal && printModal.classList.contains("open")) {
+      printModal.classList.remove("open");
+      return "HANDLED";
+    }
+    const playerCard = document.getElementById("lsPlayerWindowCard");
+    if (playerCard && playerCard.offsetParent !== null) {
+      const closeBtn = document.getElementById("lsPlayerCloseBtn");
+      if (closeBtn) { closeBtn.click(); return "HANDLED"; }
+    }
+    const backdrop = document.getElementById("sidebarBackdrop");
+    if (backdrop && backdrop.offsetParent !== null) {
+      backdrop.click();
+      return "HANDLED";
+    }
+    const backBtn = document.getElementById("inAppBackBtn");
+    if (backBtn && backBtn.offsetParent !== null) {
+      backBtn.click();
+      return "HANDLED";
+    }
+    return "ROOT";
+  };
+
+  window.__lsOnAppResume = function () {
+    loadDeviceVoices();
+  };
 
   function setCaption(msg) {
     const cap = document.getElementById("lsPwCaptionHost");
@@ -27,33 +56,33 @@
 
   async function loadDeviceVoices() {
     const list = [];
-    const tts = capTts();
-    if (tts && typeof tts.getSupportedVoices === "function") {
+    const svc = nativeSvc();
+    if (svc && typeof svc.getTtsEngineInfo === "function") {
+      try { engineInfo = JSON.parse(svc.getTtsEngineInfo() || "{}"); } catch (_) {}
+    }
+    if (svc && typeof svc.getAllVoices === "function") {
       try {
-        const res = await tts.getSupportedVoices();
-        const raw = (res && (res.voices || res)) || [];
+        const raw = JSON.parse(svc.getAllVoices() || "[]");
         raw.forEach((v, i) => {
-          list.push({
-            id: "cap:" + i,
-            idx: i,
-            name: v.name || v.voiceURI || ("Device Voice " + (i + 1)),
-            lang: v.lang || v.language || "en-IN",
-            native: true
-          });
+          list.push({ id: "nat:" + v.name, idx: i, name: v.name, lang: v.lang || "en-IN", local: !!v.localService, native: true });
         });
       } catch (_) {}
     }
+    if (!list.length) {
+      const tts = capTts();
+      if (tts && typeof tts.getSupportedVoices === "function") {
+        try {
+          const res = await tts.getSupportedVoices();
+          const raw = (res && (res.voices || res)) || [];
+          raw.forEach((v, i) => {
+            list.push({ id: "cap:" + i, idx: i, name: v.name || ("Voice " + (i + 1)), lang: v.lang || "en-IN", local: !!v.localService, native: true });
+          });
+        } catch (_) {}
+      }
+    }
     if (!list.length && window.speechSynthesis) {
-      const raw = window.speechSynthesis.getVoices() || [];
-      raw.forEach((v, i) => {
-        list.push({
-          id: "web:" + i,
-          idx: i,
-          name: v.name || ("Voice " + (i + 1)),
-          lang: v.lang || "en-IN",
-          native: false,
-          ref: v
-        });
+      (window.speechSynthesis.getVoices() || []).forEach((v, i) => {
+        list.push({ id: "web:" + i, idx: i, name: v.name || ("Voice " + (i + 1)), lang: v.lang || "en-IN", local: !!v.localService, native: false, ref: v });
       });
     }
     voices = list;
@@ -64,56 +93,196 @@
   function renderVoiceSelectors() {
     const langSel = document.getElementById("lsPwDevLang");
     const voiceSel = document.getElementById("lsPwDevVoice");
+    const infoEl = document.getElementById("lsPwEngineInfo");
+    const dlBtn = document.getElementById("lsPwDownloadVoicesBtn");
     if (!langSel || !voiceSel) return;
+
     const prefs = loadPrefs();
     const langs = Array.from(new Set(["en-IN", "te-IN", "hi-IN", ...voices.map(v => v.lang).filter(Boolean)])).sort();
     const curLang = langSel.value || prefs.lang || "en-IN";
     langSel.innerHTML = langs.map(l => `<option value="${l}"${l === curLang ? " selected" : ""}>${l}</option>`).join("");
-    const prefix = (langSel.value || "en-IN").split("-")[0].toLowerCase();
+
+    const selLang = langSel.value || "en-IN";
+    const prefix = selLang.split("-")[0].toLowerCase();
     const filtered = voices.filter(v => v.lang.toLowerCase().startsWith(prefix));
-    const shown = filtered.length ? filtered : voices;
-    voiceSel.innerHTML = shown.length
-      ? shown.map(v => `<option value="${v.id}"${v.id === prefs.voiceId ? " selected" : ""}>${v.name} (${v.lang})</option>`).join("")
-      : `<option value="">Device Default (${langSel.value})</option>`;
-  }
+    voiceSel.innerHTML = filtered.length
+      ? filtered.map(v => `<option value="${v.id}"${v.id === prefs.voiceId ? " selected" : ""}>${v.name} (${v.lang}${v.local ? ", Offline" : ", Online"})</option>`).join("")
+      : `<option value="">No ${selLang} voice installed ? tap Download below</option>`;
 
-  function getActiveNoteData() {
-    const selectors = ["#readingPane", "#noteContent", "#topicContent", ".note-content", ".topic-body", "article", "main"];
-    let el = null;
-    for (const s of selectors) {
-      const cand = document.querySelector(s);
-      if (cand && cand.innerText && cand.innerText.trim().length > 80) { el = cand; break; }
+    if (dlBtn) {
+      dlBtn.textContent = filtered.length
+        ? `Download More ${selLang} Voices`
+        : `Download ${selLang} Voice Pack`;
     }
-    if (!el) el = document.body;
-    const clone = el.cloneNode(true);
-    clone.querySelectorAll("script,style,button,nav,#lsPlayerWindowCard,#audioPlayerBar").forEach(n => n.remove());
-    const titleEl = clone.querySelector("h1,h2,h3") || document.querySelector("h1,h2");
-    const title = (titleEl ? titleEl.innerText : document.title || "Law Studyes Note").trim();
-    const blocks = [];
-    clone.querySelectorAll("h1,h2,h3,h4,p,li").forEach(n => {
-      const t = (n.innerText || "").replace(/\s+/g, " ").trim();
-      if (t.length > 15) blocks.push({ tag: n.tagName.toLowerCase(), text: t });
-    });
-    const fullText = blocks.length ? blocks.map(b => b.text).join(". ") : (clone.innerText || "").replace(/\s+/g, " ").trim();
-    return { title, blocks, fullText, html: clone.innerHTML };
+    if (infoEl) {
+      const has = (code) => voices.some(v => v.lang.toLowerCase().startsWith(code));
+      const eng = engineInfo.defaultEngineLabel || "Device TTS";
+      infoEl.textContent = `${eng} ? ${voices.length} voices | EN ${has("en") ? "?" : "?"} ? TE ${has("te") ? "?" : "?"} ? HI ${has("hi") ? "?" : "?"}`;
+    }
   }
 
-  function buildOverviewTurns(note) {
-    const turns = [
-      { host: 0, text: "Welcome to Law Studyes Audio Overview. Today we are covering " + note.title + "." },
-      { host: 1, text: "Let us break down the key legal principles, sections, and exam takeaways." }
-    ];
-    note.blocks.slice(0, 14).forEach((b, i) => {
-      const host = i % 2;
-      const prefix = b.tag.startsWith("h")
-        ? (host === 0 ? "Next key heading: " : "Let us examine ")
-        : (host === 0 ? "" : "In simple terms, ");
-      turns.push({ host, text: (prefix + b.text).slice(0, 420) });
-    });
-    turns.push({ host: 0, text: "That completes the Audio Overview for " + note.title + "." });
-    return turns;
+  function getTopicEl() {
+    for (const s of ["#readingPane", "#noteContent", "#topicContent", ".note-content", "article", "main"]) {
+      const el = document.querySelector(s);
+      if (el && el.innerText && el.innerText.trim().length > 60) return el;
+    }
+    return document.body;
   }
 
+  function extractTopicSections() {
+    const root = getTopicEl().cloneNode(true);
+    root.querySelectorAll("script,style,button,nav,#lsPlayerWindowCard,#audioPlayerBar,#lsTopicPrintModal").forEach(n => n.remove());
+    const titleEl = root.querySelector("h1,h2") || document.querySelector("h1,h2");
+    const title = (titleEl ? titleEl.innerText : document.title || "Law Studyes Topic").trim();
+
+    const sections = [];
+    let current = { title: "Introduction / Overview", html: "" };
+    Array.from(root.children).forEach(child => {
+      if (/^H[1-3]$/.test(child.tagName)) {
+        if (current.html.trim()) sections.push(current);
+        current = { title: child.innerText.trim() || "Section", html: child.outerHTML };
+      } else {
+        current.html += child.outerHTML;
+      }
+    });
+    if (current.html.trim()) sections.push(current);
+    if (!sections.length) sections.push({ title, html: root.innerHTML });
+    return { title, fullHtml: root.innerHTML, sections, fullText: (root.innerText || "").replace(/\s+/g, " ").trim() };
+  }
+
+  function buildA4Html(title, bodyHtml) {
+    return `<!doctype html><html><head><meta charset="utf-8"><title>${title}</title>
+<style>
+@page { size: A4 portrait; margin: 14mm; }
+body { font-family: Georgia, "Times New Roman", serif; color: #111; line-height: 1.55; max-width: 190mm; margin: 0 auto; font-size: 11pt; }
+h1 { font-size: 16pt; border-bottom: 1.5px solid #222; padding-bottom: 6px; margin-bottom: 12px; }
+h2, h3 { page-break-after: avoid; color: #1a237e; margin-top: 14px; }
+table { width: 100%; border-collapse: collapse; margin: 10px 0; font-size: 10pt; page-break-inside: avoid; }
+th, td { border: 1px solid #999; padding: 6px; text-align: left; }
+svg, img { max-width: 100%; height: auto; page-break-inside: avoid; }
+.ls-unit-sep { page-break-before: always; border-top: 2px solid #1a237e; padding-top: 10px; margin-top: 18px; }
+</style></head><body><h1>${title}</h1>${bodyHtml}</body></html>`;
+  }
+
+  function triggerA4Print(title, bodyHtml) {
+    const html = buildA4Html(title, bodyHtml);
+    const svc = nativeSvc();
+    if (svc && typeof svc.printHtmlA4 === "function") {
+      svc.printHtmlA4(title, html);
+      return;
+    }
+    const w = window.open("", "_blank");
+    if (w) {
+      w.document.open(); w.document.write(html); w.document.close();
+      setTimeout(() => { try { w.focus(); w.print(); } catch (_) {} }, 350);
+    } else {
+      window.print();
+    }
+  }
+
+  function triggerA4Download(title, bodyHtml) {
+    const html = buildA4Html(title, bodyHtml);
+    const blob = new Blob([html], { type: "text/html;charset=utf-8" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = (title.replace(/[^a-z0-9]+/gi, "-").toLowerCase().slice(0, 50) || "law-studyes") + "-A4.html";
+    document.body.appendChild(a); a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+  }
+
+  // 2) Topic Window A4 Print / Download Selector Modal
+  function openTopicPrintModal() {
+    let modal = document.getElementById("lsTopicPrintModal");
+    if (!modal) {
+      const st = document.createElement("style");
+      st.textContent = `
+        #lsTopicPrintModal { position: fixed; inset: 0; z-index: 99995; background: rgba(2,6,23,.72); display: none; align-items: center; justify-content: center; padding: 14px; }
+        #lsTopicPrintModal.open { display: flex; }
+        #lsTopicPrintCard { width: min(440px, 100%); max-height: 85vh; overflow: auto; background: #0f172a; color: #f8fafc; border: 1px solid #334155; border-radius: 14px; padding: 14px; font-family: system-ui, sans-serif; font-size: 13px; }
+        #lsTopicPrintCard .ls-pr-opt { display: flex; align-items: center; gap: 8px; padding: 8px; border-radius: 8px; background: #1e293b; margin-top: 6px; cursor: pointer; }
+        #lsTopicPrintCard .ls-pr-secs { max-height: 200px; overflow: auto; margin-top: 8px; padding: 8px; background: #020617; border: 1px solid #334155; border-radius: 8px; display: none; }
+        #lsTopicPrintCard .ls-pr-secs.show { display: block; }
+        #lsTopicPrintCard .ls-pr-sec-item { display: flex; align-items: center; gap: 8px; padding: 4px 0; font-size: 12px; }
+        #lsTopicPrintCard .ls-pr-btns { display: flex; gap: 8px; margin-top: 12px; }
+        #lsTopicPrintCard .ls-pr-btns button { flex: 1; padding: 9px; border-radius: 8px; border: 1px solid #334155; font-weight: 600; cursor: pointer; color: #fff; background: #1e293b; }
+        #lsTopicPrintCard .ls-pr-btns .primary { background: #0f766e; border-color: #14b8a6; }
+      `;
+      document.head.appendChild(st);
+      modal = document.createElement("div");
+      modal.id = "lsTopicPrintModal";
+      document.body.appendChild(modal);
+    }
+
+    const data = extractTopicSections();
+    modal.innerHTML = `
+      <div id="lsTopicPrintCard">
+        <div style="display:flex;justify-content:space-between;align-items:center;font-weight:700;font-size:14px;">
+          <span>A4 Print / Download Options</span>
+          <button type="button" id="lsPrCloseBtn" style="background:none;border:none;color:#cbd5e1;font-size:18px;cursor:pointer;">&times;</button>
+        </div>
+        <div style="font-size:11px;color:#94a3b8;margin-top:4px;">Topic: ${data.title}</div>
+        <label class="ls-pr-opt"><input type="radio" name="lsPrScope" value="topic" checked> <span>Current Topic (Full A4)</span></label>
+        <label class="ls-pr-opt"><input type="radio" name="lsPrScope" value="sections"> <span>Select Specific Sections (${data.sections.length} found)</span></label>
+        <div class="ls-pr-secs" id="lsPrSecList">
+          ${data.sections.map((s, i) => `<label class="ls-pr-sec-item"><input type="checkbox" class="ls-pr-sec-cb" value="${i}" checked> <span>${s.title}</span></label>`).join("")}
+        </div>
+        <label class="ls-pr-opt"><input type="radio" name="lsPrScope" value="unit"> <span>Whole Unit (All Topics in Unit)</span></label>
+        <div class="ls-pr-btns">
+          <button type="button" class="primary" id="lsPrDoPrint">Print / Save A4 PDF</button>
+          <button type="button" id="lsPrDoDownload">Download A4 File</button>
+        </div>
+      </div>
+    `;
+    modal.classList.add("open");
+
+    modal.querySelector("#lsPrCloseBtn").onclick = () => modal.classList.remove("open");
+    modal.onclick = (e) => { if (e.target === modal) modal.classList.remove("open"); };
+    modal.querySelectorAll('input[name="lsPrScope"]').forEach(r => {
+      r.onchange = () => {
+        modal.querySelector("#lsPrSecList").classList.toggle("show", r.value === "sections" && r.checked);
+      };
+    });
+
+    function runExport(mode) {
+      const scope = (modal.querySelector('input[name="lsPrScope"]:checked') || {}).value || "topic";
+      modal.classList.remove("open");
+      if (scope === "unit") {
+        if (window.LSPdfExport && typeof window.LSPdfExport.exportUnit === "function") {
+          try { window.LSPdfExport.exportUnit(); return; } catch (_) {}
+        }
+      }
+      let bodyHtml = data.fullHtml;
+      let outTitle = data.title;
+      if (scope === "sections") {
+        const picked = Array.from(modal.querySelectorAll(".ls-pr-sec-cb:checked")).map(cb => data.sections[parseInt(cb.value, 10)]).filter(Boolean);
+        if (picked.length) {
+          bodyHtml = picked.map(s => s.html).join("\n");
+          outTitle = data.title + " (Selected Sections)";
+        }
+      }
+      if (mode === "print") triggerA4Print(outTitle, bodyHtml);
+      else triggerA4Download(outTitle, bodyHtml);
+    }
+
+    modal.querySelector("#lsPrDoPrint").onclick = () => runExport("print");
+    modal.querySelector("#lsPrDoDownload").onclick = () => runExport("download");
+  }
+
+  function mountTopicPrintButton() {
+    if (document.getElementById("lsTopicPrintA4Btn")) return;
+    const anchor = document.getElementById("exportTopicMdBtn") || document.getElementById("editTopicBtn") || document.getElementById("listenTopicBtn");
+    if (!anchor || !anchor.parentNode) return;
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.id = "lsTopicPrintA4Btn";
+    btn.className = anchor.className || "";
+    btn.textContent = "Print / A4";
+    btn.title = "Print or Download Topic / Sections / Whole Unit in A4";
+    btn.onclick = openTopicPrintModal;
+    anchor.parentNode.insertBefore(btn, anchor.nextSibling);
+  }
+
+  // 3) 2-Host Audio Overview & Voice Engine inside existing Player Window
   async function speakChunk(text, voiceObj, lang, rate, pitch) {
     if (stopFlag) return;
     const tts = capTts();
@@ -126,12 +295,9 @@
     if (window.speechSynthesis) {
       await new Promise((resolve) => {
         const u = new SpeechSynthesisUtterance(text);
-        u.lang = lang || "en-IN";
-        u.rate = rate || 1.15;
-        u.pitch = pitch || 1.0;
+        u.lang = lang || "en-IN"; u.rate = rate || 1.15; u.pitch = pitch || 1.0;
         if (voiceObj && voiceObj.ref) u.voice = voiceObj.ref;
-        u.onend = resolve;
-        u.onerror = resolve;
+        u.onend = resolve; u.onerror = resolve;
         window.speechSynthesis.speak(u);
       });
     }
@@ -145,21 +311,6 @@
     if (window.speechSynthesis) { try { window.speechSynthesis.cancel(); } catch (_) {} }
   }
 
-  async function tryNotebookMp3(langCode) {
-    const hash = (location.hash || "").replace(/^#\/?/, "").replace(/[^a-z0-9_-]/gi, "");
-    if (!hash) return false;
-    const shortLang = (langCode || "en").split("-")[0].toLowerCase();
-    const url = "./audio/" + shortLang + "/" + hash + ".mp3";
-    try {
-      const r = await fetch(url, { method: "HEAD" });
-      if (!r.ok) return false;
-      activeAudio = new Audio(url);
-      setCaption("Playing NotebookLM Audio Overview MP3 (" + shortLang.toUpperCase() + ")");
-      await activeAudio.play();
-      return true;
-    } catch (_) { return false; }
-  }
-
   async function playOverview() {
     if (window.LSAudioEngine && typeof window.LSAudioEngine.stop === "function") {
       try { window.LSAudioEngine.stop(); } catch (_) {}
@@ -168,20 +319,26 @@
     stopFlag = false;
     if (!voices.length) await loadDeviceVoices();
 
-    const langSel = document.getElementById("lsPwDevLang");
-    const voiceSel = document.getElementById("lsPwDevVoice");
-    const speedSel = document.getElementById("audioSpeedSelect");
-    const lang = (langSel && langSel.value) || "en-IN";
-    const rate = parseFloat((speedSel && speedSel.value) || "1.15") || 1.15;
-    savePrefs({ lang, voiceId: voiceSel ? voiceSel.value : "" });
+    const lang = (document.getElementById("lsPwDevLang") || {}).value || "en-IN";
+    const voiceId = (document.getElementById("lsPwDevVoice") || {}).value || "";
+    const rate = parseFloat((document.getElementById("audioSpeedSelect") || {}).value || "1.15") || 1.15;
+    savePrefs({ lang, voiceId });
 
-    if (await tryNotebookMp3(lang)) return;
-
+    const data = extractTopicSections();
     const langVoices = voices.filter(v => v.lang.toLowerCase().startsWith(lang.split("-")[0].toLowerCase()));
-    const primary = voices.find(v => v.id === (voiceSel && voiceSel.value)) || langVoices[0] || voices[0] || null;
+    const primary = voices.find(v => v.id === voiceId) || langVoices[0] || voices[0] || null;
     const secondary = langVoices.find(v => primary && v.id !== primary.id) || primary;
-    const note = getActiveNoteData();
-    const turns = buildOverviewTurns(note);
+
+    const turns = [
+      { host: 0, text: "Welcome to Law Studyes Audio Overview. Today we are covering " + data.title + "." },
+      { host: 1, text: "Let us walk through the key sections and exam takeaways clearly." }
+    ];
+    data.sections.slice(0, 12).forEach((s, i) => {
+      const tmp = document.createElement("div");
+      tmp.innerHTML = s.html;
+      const clean = (tmp.innerText || "").replace(/\s+/g, " ").trim().slice(0, 400);
+      if (clean.length > 20) turns.push({ host: i % 2, text: clean });
+    });
 
     for (let i = 0; i < turns.length; i++) {
       if (stopFlag) break;
@@ -195,69 +352,43 @@
   }
 
   async function downloadDeviceVoices() {
+    const svc = nativeSvc();
+    if (svc && typeof svc.openVoiceInstaller === "function") {
+      setCaption("Opening device TTS voice pack downloader...");
+      svc.openVoiceInstaller();
+      return;
+    }
     const tts = capTts();
     if (tts && typeof tts.openInstall === "function") {
-      try {
-        setCaption("Opening device TTS voice pack downloader...");
-        await tts.openInstall();
-        setCaption("Install your language voice pack, then tap Refresh Voices.");
-        return;
-      } catch (_) {}
+      try { await tts.openInstall(); return; } catch (_) {}
     }
-    setCaption("Open device Settings > Accessibility > Text-to-Speech to download voices, then tap Refresh.");
+    setCaption("Open device Settings > Accessibility > Text-to-Speech to download voices.");
   }
 
-  function buildA4Document(note) {
-    return `<!doctype html><html><head><meta charset="utf-8"><title>${note.title}</title>
-<style>
-@page { size: A4 portrait; margin: 14mm; }
-body { font-family: Georgia, "Times New Roman", serif; color: #111; line-height: 1.55; max-width: 190mm; margin: 0 auto; font-size: 11pt; }
-h1 { font-size: 16pt; border-bottom: 1.5px solid #222; padding-bottom: 6px; margin-bottom: 12px; }
-h2, h3 { page-break-after: avoid; color: #1a237e; }
-table { width: 100%; border-collapse: collapse; margin: 10px 0; font-size: 10pt; }
-th, td { border: 1px solid #999; padding: 6px; text-align: left; }
-</style></head><body><h1>${note.title}</h1>${note.html}</body></html>`;
-  }
-
-  function printA4() {
-    if (window.LSPdfExport && typeof window.LSPdfExport.printPdf === "function") {
-      try { window.LSPdfExport.printPdf(); return; } catch (_) {}
+  function openTtsSettings() {
+    const svc = nativeSvc();
+    if (svc && typeof svc.openTtsSettings === "function") {
+      setCaption("Opening device TTS engine settings...");
+      svc.openTtsSettings();
+    } else {
+      downloadDeviceVoices();
     }
-    const note = getActiveNoteData();
-    const w = window.open("", "_blank");
-    if (w) {
-      w.document.open(); w.document.write(buildA4Document(note)); w.document.close();
-      setTimeout(() => { try { w.focus(); w.print(); } catch (_) {} }, 350);
-    } else { window.print(); }
-  }
-
-  function downloadA4() {
-    if (window.LSPdfExport && typeof window.LSPdfExport.exportPdf === "function") {
-      try { window.LSPdfExport.exportPdf(); return; } catch (_) {}
-    }
-    const note = getActiveNoteData();
-    const blob = new Blob([buildA4Document(note)], { type: "text/html;charset=utf-8" });
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
-    a.download = (note.title.replace(/[^a-z0-9]+/gi, "-").toLowerCase().slice(0, 50) || "law-studyes-note") + "-A4.html";
-    document.body.appendChild(a); a.click();
-    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
-    setCaption("Downloaded A4 study file.");
   }
 
   function enhancePlayerWindow() {
+    mountTopicPrintButton();
     const card = document.getElementById("lsPlayerWindowCard");
-    if (!card || card.dataset.lsEnhancedV328 === "1") return;
-    card.dataset.lsEnhancedV328 = "1";
+    if (!card || card.dataset.lsEnhancedV328 === "2") return;
+    card.dataset.lsEnhancedV328 = "2";
 
     if (!document.getElementById("lsPwEnhanceCss")) {
       const st = document.createElement("style");
       st.id = "lsPwEnhanceCss";
       st.textContent = `
-        @media print { @page { size: A4 portrait; margin: 14mm; } #lsPlayerWindowCard, #audioPlayerBar { display: none !important; } }
         .ls-pw-inline-row { display: flex; gap: 6px; margin-top: 6px; }
         .ls-pw-inline-row select, .ls-pw-inline-row button { flex: 1; padding: 7px 8px; border-radius: 8px; font-size: 12px; }
-        #lsPwVoiceStatus { margin-top: 6px; font-size: 11px; opacity: 0.85; }
+        #lsPwEngineInfo { margin-top: 6px; font-size: 11px; color: #93c5fd; }
+        #lsPwVoiceStatus { margin-top: 4px; font-size: 11px; opacity: 0.85; }
       `;
       document.head.appendChild(st);
     }
@@ -277,12 +408,14 @@ th, td { border: 1px solid #999; padding: 6px; text-align: left; }
     if (voiceHost && !document.getElementById("lsPwDevLang")) {
       const box = document.createElement("div");
       box.innerHTML = `
+        <div id="lsPwEngineInfo">Checking device TTS engine...</div>
         <div class="ls-pw-inline-row">
           <select id="lsPwDevLang" title="Device Language"></select>
           <select id="lsPwDevVoice" title="Device Voice"></select>
         </div>
         <div class="ls-pw-inline-row">
-          <button type="button" class="ls-pw-scope-btn" id="lsPwDownloadVoicesBtn">Download Device Voices</button>
+          <button type="button" class="ls-pw-scope-btn" id="lsPwDownloadVoicesBtn">Download Voice Pack</button>
+          <button type="button" class="ls-pw-scope-btn" id="lsPwTtsSettingsBtn" style="flex:0.65;">TTS Settings</button>
           <button type="button" class="ls-pw-scope-btn" id="lsPwRefreshVoicesBtn" style="flex:0.45;">Refresh</button>
         </div>
         <div id="lsPwVoiceStatus"></div>
@@ -296,26 +429,11 @@ th, td { border: 1px solid #999; padding: 6px; text-align: left; }
         savePrefs({ lang: document.getElementById("lsPwDevLang").value, voiceId: document.getElementById("lsPwDevVoice").value });
       };
       document.getElementById("lsPwDownloadVoicesBtn").onclick = downloadDeviceVoices;
+      document.getElementById("lsPwTtsSettingsBtn").onclick = openTtsSettings;
       document.getElementById("lsPwRefreshVoicesBtn").onclick = async () => {
         await loadDeviceVoices();
-        setCaption("Loaded " + voices.length + " device voices.");
+        setCaption("Refreshed: " + voices.length + " device voices found.");
       };
-    }
-
-    const settings = card.querySelector(".ls-pw-settings");
-    if (settings && !document.getElementById("lsPwA4PrintBtn")) {
-      const row = document.createElement("div");
-      row.className = "ls-pw-field full";
-      row.innerHTML = `
-        <span class="ls-pw-label">A4 Print / Download</span>
-        <div class="ls-pw-inline-row">
-          <button type="button" class="ls-pw-scope-btn" id="lsPwA4PrintBtn">Print A4</button>
-          <button type="button" class="ls-pw-scope-btn" id="lsPwA4DownloadBtn">Download A4</button>
-        </div>
-      `;
-      settings.appendChild(row);
-      document.getElementById("lsPwA4PrintBtn").onclick = printA4;
-      document.getElementById("lsPwA4DownloadBtn").onclick = downloadA4;
     }
 
     const stopBtn = document.getElementById("audioStopBtn");
@@ -327,27 +445,19 @@ th, td { border: 1px solid #999; padding: 6px; text-align: left; }
     loadDeviceVoices();
   }
 
-  function hookWindow() {
+  function boot() {
     if (window.LSAudioWindow && !window.LSAudioWindow.__lsProHooked) {
       window.LSAudioWindow.__lsProHooked = true;
       const origMount = window.LSAudioWindow.mount;
       const origOpen = window.LSAudioWindow.open;
-      window.LSAudioWindow.mount = function () {
-        const r = origMount && origMount.apply(this, arguments);
-        setTimeout(enhancePlayerWindow, 40);
-        return r;
-      };
-      window.LSAudioWindow.open = function () {
-        const r = origOpen && origOpen.apply(this, arguments);
-        setTimeout(enhancePlayerWindow, 40);
-        return r;
-      };
+      window.LSAudioWindow.mount = function () { const r = origMount && origMount.apply(this, arguments); setTimeout(enhancePlayerWindow, 40); return r; };
+      window.LSAudioWindow.open = function () { const r = origOpen && origOpen.apply(this, arguments); setTimeout(enhancePlayerWindow, 40); return r; };
     }
     enhancePlayerWindow();
   }
 
   if (window.speechSynthesis) window.speechSynthesis.onvoiceschanged = () => loadDeviceVoices();
-  setTimeout(hookWindow, 450);
-  setTimeout(hookWindow, 1400);
+  setTimeout(boot, 400);
+  setTimeout(boot, 1300);
   document.addEventListener("click", () => setTimeout(enhancePlayerWindow, 120), true);
 })();
