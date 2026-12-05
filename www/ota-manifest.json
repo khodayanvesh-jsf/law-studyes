@@ -1,9 +1,9 @@
 {
   "app": "Law Studyes",
-  "version": "2026.12.05.0824",
+  "version": "3.2.8",
   "bundle": "ota-bundle.zip",
   "url": "https://law-studyes.vercel.app/ota-bundle.zip",
-  "sha256": "4fc4c25e3d71a28d48fd902d12a628e8449407d0d70731ef98222fd1d12eaa8a",
-  "sizeBytes": 21923642,
-  "updatedAt": "2026-12-05T08:24:31Z"
+  "sha256": "860743ceb32abd69cbc938a30d87dd6d612040ee7b7b24ca0f70a58b87525ed4",
+  "sizeBytes": 7567188,
+  "updatedAt": "2026-12-05T17:23:36Z"
 }
