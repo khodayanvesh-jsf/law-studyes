@@ -1,9 +1,9 @@
 (function () {
   "use strict";
-  if (window.__lsVoicePrintBackV328) return;
-  window.__lsVoicePrintBackV328 = true;
+  if (window.__lsVoicePrintBackV329) return;
+  window.__lsVoicePrintBackV329 = true;
 
-  const PREF_KEY = "ls_pw_voice_enhance_v2";
+  const PREF_KEY = "ls_pw_voice_enhance_v3";
   let voices = [];
   let engineInfo = { defaultEngineLabel: "Device TTS", engines: [] };
   let stopFlag = false;
@@ -18,7 +18,37 @@
   function nativeSvc() { return window.LSNativeTtsService || null; }
   function capTts() { return window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.TextToSpeech; }
 
-  // 1) Android Back Button Handler (never exits unexpectedly)
+  // IndexedDB store for user-imported Google NotebookLM Audio Overviews (.mp3 / .wav)
+  function openNbDb() {
+    return new Promise((resolve, reject) => {
+      const req = indexedDB.open("ls_notebooklm_audio_v1", 1);
+      req.onupgradeneeded = () => req.result.createObjectStore("clips", { keyPath: "key" });
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+  }
+  async function saveNbClip(key, file) {
+    const db = await openNbDb();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction("clips", "readwrite");
+      tx.objectStore("clips").put({ key, name: file.name, blob: file, savedAt: Date.now() });
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  }
+  async function getNbClip(key) {
+    try {
+      const db = await openNbDb();
+      return await new Promise((resolve) => {
+        const tx = db.transaction("clips", "readonly");
+        const r = tx.objectStore("clips").get(key);
+        r.onsuccess = () => resolve(r.result || null);
+        r.onerror = () => resolve(null);
+      });
+    } catch (_) { return null; }
+  }
+
+  // Android Back Button Handler
   window.__lsHandleAndroidBack = function () {
     const printModal = document.getElementById("lsTopicPrintModal");
     if (printModal && printModal.classList.contains("open")) {
@@ -43,15 +73,41 @@
     return "ROOT";
   };
 
-  window.__lsOnAppResume = function () {
-    loadDeviceVoices();
-  };
+  window.__lsOnAppResume = function () { loadDeviceVoices(); };
 
   function setCaption(msg) {
     const cap = document.getElementById("lsPwCaptionHost");
     if (cap) cap.textContent = msg;
     const st = document.getElementById("lsPwVoiceStatus");
     if (st) st.textContent = msg;
+  }
+
+  function voiceScore(v) {
+    const n = (v.name || "").toLowerCase();
+    let s = 0;
+    if (n.includes("network") || n.includes("neural") || n.includes("wavenet") || n.includes("studio") || n.includes("-x-")) s += 30;
+    if (n.includes("google")) s += 10;
+    if (v.lang && v.lang.toLowerCase().endsWith("-in")) s += 8;
+    if (v.local) s += 3;
+    return s;
+  }
+
+  function applySelectedVoiceToNative(voiceObj) {
+    if (!voiceObj) return;
+    const svc = nativeSvc();
+    if (svc && typeof svc.setVoice === "function") {
+      try { svc.setVoice(voiceObj.name); } catch (_) {}
+    }
+    const legacySel = document.getElementById("audioVoiceSelect");
+    if (legacySel) {
+      for (let i = 0; i < legacySel.options.length; i++) {
+        if (legacySel.options[i].value === voiceObj.name || legacySel.options[i].text.includes(voiceObj.name)) {
+          legacySel.selectedIndex = i;
+          legacySel.dispatchEvent(new Event("change", { bubbles: true }));
+          break;
+        }
+      }
+    }
   }
 
   async function loadDeviceVoices() {
@@ -85,6 +141,7 @@
         list.push({ id: "web:" + i, idx: i, name: v.name || ("Voice " + (i + 1)), lang: v.lang || "en-IN", local: !!v.localService, native: false, ref: v });
       });
     }
+    list.sort((a, b) => voiceScore(b) - voiceScore(a));
     voices = list;
     renderVoiceSelectors();
     return voices;
@@ -106,18 +163,20 @@
     const prefix = selLang.split("-")[0].toLowerCase();
     const filtered = voices.filter(v => v.lang.toLowerCase().startsWith(prefix));
     voiceSel.innerHTML = filtered.length
-      ? filtered.map(v => `<option value="${v.id}"${v.id === prefs.voiceId ? " selected" : ""}>${v.name} (${v.lang}${v.local ? ", Offline" : ", Online"})</option>`).join("")
+      ? filtered.map(v => {
+          const tag = v.name.toLowerCase().includes("network") ? "HD/Natural" : (v.local ? "Offline" : "Online");
+          return `<option value="${v.id}"${v.id === prefs.voiceId ? " selected" : ""}>${v.name} [${tag}]</option>`;
+        }).join("")
       : `<option value="">No ${selLang} voice installed ? tap Download below</option>`;
 
-    if (dlBtn) {
-      dlBtn.textContent = filtered.length
-        ? `Download More ${selLang} Voices`
-        : `Download ${selLang} Voice Pack`;
-    }
+    const picked = voices.find(v => v.id === voiceSel.value) || filtered[0];
+    if (picked) applySelectedVoiceToNative(picked);
+
+    if (dlBtn) dlBtn.textContent = filtered.length ? `Download More ${selLang} Voices` : `Download ${selLang} Voice Pack`;
     if (infoEl) {
       const has = (code) => voices.some(v => v.lang.toLowerCase().startsWith(code));
       const eng = engineInfo.defaultEngineLabel || "Device TTS";
-      infoEl.textContent = `${eng} ? ${voices.length} voices | EN ${has("en") ? "?" : "?"} ? TE ${has("te") ? "?" : "?"} ? HI ${has("hi") ? "?" : "?"}`;
+      infoEl.textContent = `v3.2.9 ? ${eng} (${voices.length} voices) | EN ${has("en") ? "?" : "?"} ? TE ${has("te") ? "?" : "?"} ? HI ${has("hi") ? "?" : "?"}`;
     }
   }
 
@@ -134,6 +193,7 @@
     root.querySelectorAll("script,style,button,nav,#lsPlayerWindowCard,#audioPlayerBar,#lsTopicPrintModal").forEach(n => n.remove());
     const titleEl = root.querySelector("h1,h2") || document.querySelector("h1,h2");
     const title = (titleEl ? titleEl.innerText : document.title || "Law Studyes Topic").trim();
+    const key = title.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 64) || "default-topic";
 
     const sections = [];
     let current = { title: "Introduction / Overview", html: "" };
@@ -147,7 +207,7 @@
     });
     if (current.html.trim()) sections.push(current);
     if (!sections.length) sections.push({ title, html: root.innerHTML });
-    return { title, fullHtml: root.innerHTML, sections, fullText: (root.innerText || "").replace(/\s+/g, " ").trim() };
+    return { key, title, fullHtml: root.innerHTML, sections };
   }
 
   function buildA4Html(title, bodyHtml) {
@@ -160,29 +220,20 @@ h2, h3 { page-break-after: avoid; color: #1a237e; margin-top: 14px; }
 table { width: 100%; border-collapse: collapse; margin: 10px 0; font-size: 10pt; page-break-inside: avoid; }
 th, td { border: 1px solid #999; padding: 6px; text-align: left; }
 svg, img { max-width: 100%; height: auto; page-break-inside: avoid; }
-.ls-unit-sep { page-break-before: always; border-top: 2px solid #1a237e; padding-top: 10px; margin-top: 18px; }
 </style></head><body><h1>${title}</h1>${bodyHtml}</body></html>`;
   }
 
   function triggerA4Print(title, bodyHtml) {
     const html = buildA4Html(title, bodyHtml);
     const svc = nativeSvc();
-    if (svc && typeof svc.printHtmlA4 === "function") {
-      svc.printHtmlA4(title, html);
-      return;
-    }
+    if (svc && typeof svc.printHtmlA4 === "function") { svc.printHtmlA4(title, html); return; }
     const w = window.open("", "_blank");
-    if (w) {
-      w.document.open(); w.document.write(html); w.document.close();
-      setTimeout(() => { try { w.focus(); w.print(); } catch (_) {} }, 350);
-    } else {
-      window.print();
-    }
+    if (w) { w.document.open(); w.document.write(html); w.document.close(); setTimeout(() => { try { w.focus(); w.print(); } catch (_) {} }, 350); }
+    else window.print();
   }
 
   function triggerA4Download(title, bodyHtml) {
-    const html = buildA4Html(title, bodyHtml);
-    const blob = new Blob([html], { type: "text/html;charset=utf-8" });
+    const blob = new Blob([buildA4Html(title, bodyHtml)], { type: "text/html;charset=utf-8" });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
     a.download = (title.replace(/[^a-z0-9]+/gi, "-").toLowerCase().slice(0, 50) || "law-studyes") + "-A4.html";
@@ -190,7 +241,6 @@ svg, img { max-width: 100%; height: auto; page-break-inside: avoid; }
     setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
   }
 
-  // 2) Topic Window A4 Print / Download Selector Modal
   function openTopicPrintModal() {
     let modal = document.getElementById("lsTopicPrintModal");
     if (!modal) {
@@ -234,36 +284,27 @@ svg, img { max-width: 100%; height: auto; page-break-inside: avoid; }
       </div>
     `;
     modal.classList.add("open");
-
     modal.querySelector("#lsPrCloseBtn").onclick = () => modal.classList.remove("open");
     modal.onclick = (e) => { if (e.target === modal) modal.classList.remove("open"); };
     modal.querySelectorAll('input[name="lsPrScope"]').forEach(r => {
-      r.onchange = () => {
-        modal.querySelector("#lsPrSecList").classList.toggle("show", r.value === "sections" && r.checked);
-      };
+      r.onchange = () => modal.querySelector("#lsPrSecList").classList.toggle("show", r.value === "sections" && r.checked);
     });
 
     function runExport(mode) {
       const scope = (modal.querySelector('input[name="lsPrScope"]:checked') || {}).value || "topic";
       modal.classList.remove("open");
-      if (scope === "unit") {
-        if (window.LSPdfExport && typeof window.LSPdfExport.exportUnit === "function") {
-          try { window.LSPdfExport.exportUnit(); return; } catch (_) {}
-        }
+      if (scope === "unit" && window.LSPdfExport && typeof window.LSPdfExport.exportUnit === "function") {
+        try { window.LSPdfExport.exportUnit(); return; } catch (_) {}
       }
       let bodyHtml = data.fullHtml;
       let outTitle = data.title;
       if (scope === "sections") {
         const picked = Array.from(modal.querySelectorAll(".ls-pr-sec-cb:checked")).map(cb => data.sections[parseInt(cb.value, 10)]).filter(Boolean);
-        if (picked.length) {
-          bodyHtml = picked.map(s => s.html).join("\n");
-          outTitle = data.title + " (Selected Sections)";
-        }
+        if (picked.length) { bodyHtml = picked.map(s => s.html).join("\n"); outTitle = data.title + " (Selected Sections)"; }
       }
       if (mode === "print") triggerA4Print(outTitle, bodyHtml);
       else triggerA4Download(outTitle, bodyHtml);
     }
-
     modal.querySelector("#lsPrDoPrint").onclick = () => runExport("print");
     modal.querySelector("#lsPrDoDownload").onclick = () => runExport("download");
   }
@@ -277,17 +318,15 @@ svg, img { max-width: 100%; height: auto; page-break-inside: avoid; }
     btn.id = "lsTopicPrintA4Btn";
     btn.className = anchor.className || "";
     btn.textContent = "Print / A4";
-    btn.title = "Print or Download Topic / Sections / Whole Unit in A4";
     btn.onclick = openTopicPrintModal;
     anchor.parentNode.insertBefore(btn, anchor.nextSibling);
   }
 
-  // 3) 2-Host Audio Overview & Voice Engine inside existing Player Window
   async function speakChunk(text, voiceObj, lang, rate, pitch) {
     if (stopFlag) return;
     const tts = capTts();
     if (tts && typeof tts.speak === "function") {
-      const opts = { text, lang: lang || "en-IN", rate: rate || 1.15, pitch: pitch || 1.0, volume: 1.0, category: "playback" };
+      const opts = { text, lang: lang || "en-IN", rate: rate || 1.1, pitch: pitch || 1.0, volume: 1.0, category: "playback" };
       if (voiceObj && voiceObj.native && typeof voiceObj.idx === "number") opts.voice = voiceObj.idx;
       await tts.speak(opts);
       return;
@@ -295,7 +334,7 @@ svg, img { max-width: 100%; height: auto; page-break-inside: avoid; }
     if (window.speechSynthesis) {
       await new Promise((resolve) => {
         const u = new SpeechSynthesisUtterance(text);
-        u.lang = lang || "en-IN"; u.rate = rate || 1.15; u.pitch = pitch || 1.0;
+        u.lang = lang || "en-IN"; u.rate = rate || 1.1; u.pitch = pitch || 1.0;
         if (voiceObj && voiceObj.ref) u.voice = voiceObj.ref;
         u.onend = resolve; u.onerror = resolve;
         window.speechSynthesis.speak(u);
@@ -311,20 +350,29 @@ svg, img { max-width: 100%; height: auto; page-break-inside: avoid; }
     if (window.speechSynthesis) { try { window.speechSynthesis.cancel(); } catch (_) {} }
   }
 
-  async function playOverview() {
+  async function playNotebookOrOverview() {
     if (window.LSAudioEngine && typeof window.LSAudioEngine.stop === "function") {
       try { window.LSAudioEngine.stop(); } catch (_) {}
     }
     await stopOverview();
     stopFlag = false;
-    if (!voices.length) await loadDeviceVoices();
+    const data = extractTopicSections();
 
+    // 1) Check user-imported Google NotebookLM Audio Overview saved offline for this topic
+    const clip = await getNbClip(data.key);
+    if (clip && clip.blob) {
+      const url = URL.createObjectURL(clip.blob);
+      activeAudio = new Audio(url);
+      setCaption("Playing NotebookLM Audio Overview: " + clip.name);
+      await activeAudio.play();
+      return;
+    }
+
+    // 2) Fallback: Free 2-Host Device Voice Overview using user's selected voice
+    if (!voices.length) await loadDeviceVoices();
     const lang = (document.getElementById("lsPwDevLang") || {}).value || "en-IN";
     const voiceId = (document.getElementById("lsPwDevVoice") || {}).value || "";
-    const rate = parseFloat((document.getElementById("audioSpeedSelect") || {}).value || "1.15") || 1.15;
-    savePrefs({ lang, voiceId });
-
-    const data = extractTopicSections();
+    const rate = parseFloat((document.getElementById("audioSpeedSelect") || {}).value || "1.1") || 1.1;
     const langVoices = voices.filter(v => v.lang.toLowerCase().startsWith(lang.split("-")[0].toLowerCase()));
     const primary = voices.find(v => v.id === voiceId) || langVoices[0] || voices[0] || null;
     const secondary = langVoices.find(v => primary && v.id !== primary.id) || primary;
@@ -334,8 +382,7 @@ svg, img { max-width: 100%; height: auto; page-break-inside: avoid; }
       { host: 1, text: "Let us walk through the key sections and exam takeaways clearly." }
     ];
     data.sections.slice(0, 12).forEach((s, i) => {
-      const tmp = document.createElement("div");
-      tmp.innerHTML = s.html;
+      const tmp = document.createElement("div"); tmp.innerHTML = s.html;
       const clean = (tmp.innerText || "").replace(/\s+/g, " ").trim().slice(0, 400);
       if (clean.length > 20) turns.push({ host: i % 2, text: clean });
     });
@@ -344,42 +391,45 @@ svg, img { max-width: 100%; height: auto; page-break-inside: avoid; }
       if (stopFlag) break;
       const t = turns[i];
       const vObj = t.host === 0 ? primary : secondary;
-      const pitch = t.host === 0 ? 1.04 : (secondary === primary ? 0.90 : 0.98);
-      setCaption((t.host === 0 ? "Host A" : "Host B") + " (" + (i + 1) + "/" + turns.length + "): " + t.text.slice(0, 75));
+      const pitch = t.host === 0 ? 1.03 : (secondary === primary ? 0.92 : 0.98);
+      setCaption((t.host === 0 ? "Host A" : "Host B") + " (" + (i + 1) + "/" + turns.length + "): " + t.text.slice(0, 70));
       await speakChunk(t.text, vObj, (vObj && vObj.lang) || lang, rate, pitch);
     }
     if (!stopFlag) setCaption("Audio Overview finished.");
   }
 
-  async function downloadDeviceVoices() {
-    const svc = nativeSvc();
-    if (svc && typeof svc.openVoiceInstaller === "function") {
-      setCaption("Opening device TTS voice pack downloader...");
-      svc.openVoiceInstaller();
-      return;
-    }
-    const tts = capTts();
-    if (tts && typeof tts.openInstall === "function") {
-      try { await tts.openInstall(); return; } catch (_) {}
-    }
-    setCaption("Open device Settings > Accessibility > Text-to-Speech to download voices.");
+  async function testSelectedVoice() {
+    await stopOverview();
+    stopFlag = false;
+    if (!voices.length) await loadDeviceVoices();
+    const lang = (document.getElementById("lsPwDevLang") || {}).value || "en-IN";
+    const voiceId = (document.getElementById("lsPwDevVoice") || {}).value || "";
+    const picked = voices.find(v => v.id === voiceId) || voices[0];
+    if (picked) applySelectedVoiceToNative(picked);
+    setCaption("Testing voice: " + (picked ? picked.name : lang));
+    await speakChunk("Hello, this is your selected Law Studyes voice in " + lang + ".", picked, (picked && picked.lang) || lang, 1.05, 1.0);
   }
 
-  function openTtsSettings() {
-    const svc = nativeSvc();
-    if (svc && typeof svc.openTtsSettings === "function") {
-      setCaption("Opening device TTS engine settings...");
-      svc.openTtsSettings();
-    } else {
-      downloadDeviceVoices();
-    }
+  function importNotebookAudio() {
+    const inp = document.createElement("input");
+    inp.type = "file";
+    inp.accept = "audio/*,.mp3,.wav,.m4a";
+    inp.onchange = async () => {
+      const file = inp.files && inp.files[0];
+      if (!file) return;
+      const data = extractTopicSections();
+      await saveNbClip(data.key, file);
+      setCaption("Saved NotebookLM Audio (" + file.name + ") offline for this topic!");
+      playNotebookOrOverview();
+    };
+    inp.click();
   }
 
   function enhancePlayerWindow() {
     mountTopicPrintButton();
     const card = document.getElementById("lsPlayerWindowCard");
-    if (!card || card.dataset.lsEnhancedV328 === "2") return;
-    card.dataset.lsEnhancedV328 = "2";
+    if (!card || card.dataset.lsEnhancedV329 === "1") return;
+    card.dataset.lsEnhancedV329 = "1";
 
     if (!document.getElementById("lsPwEnhanceCss")) {
       const st = document.createElement("style");
@@ -399,8 +449,8 @@ svg, img { max-width: 100%; height: auto; page-break-inside: avoid; }
       ovBtn.type = "button";
       ovBtn.id = "lsPwOverviewBtn";
       ovBtn.className = "ls-pw-scope-btn";
-      ovBtn.textContent = "2-Host Audio Overview (Free)";
-      ovBtn.onclick = playOverview;
+      ovBtn.textContent = "NotebookLM / 2-Host Overview";
+      ovBtn.onclick = playNotebookOrOverview;
       scope.appendChild(ovBtn);
     }
 
@@ -414,9 +464,13 @@ svg, img { max-width: 100%; height: auto; page-break-inside: avoid; }
           <select id="lsPwDevVoice" title="Device Voice"></select>
         </div>
         <div class="ls-pw-inline-row">
+          <button type="button" class="ls-pw-scope-btn" id="lsPwTestVoiceBtn" style="flex:0.55;">Test Voice</button>
           <button type="button" class="ls-pw-scope-btn" id="lsPwDownloadVoicesBtn">Download Voice Pack</button>
-          <button type="button" class="ls-pw-scope-btn" id="lsPwTtsSettingsBtn" style="flex:0.65;">TTS Settings</button>
-          <button type="button" class="ls-pw-scope-btn" id="lsPwRefreshVoicesBtn" style="flex:0.45;">Refresh</button>
+          <button type="button" class="ls-pw-scope-btn" id="lsPwTtsSettingsBtn" style="flex:0.55;">TTS Settings</button>
+        </div>
+        <div class="ls-pw-inline-row">
+          <button type="button" class="ls-pw-scope-btn" id="lsPwImportNbBtn">Import NotebookLM Audio (.mp3/.wav)</button>
+          <button type="button" class="ls-pw-scope-btn" id="lsPwRefreshVoicesBtn" style="flex:0.4;">Refresh</button>
         </div>
         <div id="lsPwVoiceStatus"></div>
       `;
@@ -426,10 +480,25 @@ svg, img { max-width: 100%; height: auto; page-break-inside: avoid; }
         savePrefs({ lang: document.getElementById("lsPwDevLang").value, voiceId: document.getElementById("lsPwDevVoice").value });
       };
       document.getElementById("lsPwDevVoice").onchange = () => {
-        savePrefs({ lang: document.getElementById("lsPwDevLang").value, voiceId: document.getElementById("lsPwDevVoice").value });
+        const vid = document.getElementById("lsPwDevVoice").value;
+        savePrefs({ lang: document.getElementById("lsPwDevLang").value, voiceId: vid });
+        const picked = voices.find(v => v.id === vid);
+        if (picked) {
+          applySelectedVoiceToNative(picked);
+          setCaption("Voice set to: " + picked.name);
+        }
       };
-      document.getElementById("lsPwDownloadVoicesBtn").onclick = downloadDeviceVoices;
-      document.getElementById("lsPwTtsSettingsBtn").onclick = openTtsSettings;
+      document.getElementById("lsPwTestVoiceBtn").onclick = testSelectedVoice;
+      document.getElementById("lsPwDownloadVoicesBtn").onclick = () => {
+        const svc = nativeSvc();
+        if (svc && svc.openVoiceInstaller) { setCaption("Opening device TTS voice installer..."); svc.openVoiceInstaller(); }
+        else setCaption("Open Android Settings > Accessibility > Text-to-Speech to download voices.");
+      };
+      document.getElementById("lsPwTtsSettingsBtn").onclick = () => {
+        const svc = nativeSvc();
+        if (svc && svc.openTtsSettings) { setCaption("Opening TTS Engine settings..."); svc.openTtsSettings(); }
+      };
+      document.getElementById("lsPwImportNbBtn").onclick = importNotebookAudio;
       document.getElementById("lsPwRefreshVoicesBtn").onclick = async () => {
         await loadDeviceVoices();
         setCaption("Refreshed: " + voices.length + " device voices found.");
@@ -441,7 +510,6 @@ svg, img { max-width: 100%; height: auto; page-break-inside: avoid; }
       stopBtn.dataset.lsOvHook = "1";
       stopBtn.addEventListener("click", () => { stopOverview(); });
     }
-
     loadDeviceVoices();
   }
 
