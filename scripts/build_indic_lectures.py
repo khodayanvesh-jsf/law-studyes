@@ -66,10 +66,15 @@ async def synth_all(topics, lang, voice_key, rate):
 
     for tid, title, body in topics:
         fname = f"{tid}_{lang}_{voice_key}.mp3"
-        script = make_lecture_script(title, body, lang)
-        await edge_tts.Communicate(script, voice=voice, rate=rate).save(str(out_dir / fname))
+        out_file = out_dir / fname
+        if not out_file.exists() or out_file.stat().st_size < 1000:
+            script = make_lecture_script(title, body, lang)
+            await edge_tts.Communicate(script, voice=voice, rate=rate).save(str(out_file))
+            print(f"Saved audio_releases/{fname} ({voice})")
+        else:
+            print(f"Skipped existing audio_releases/{fname}")
         index.setdefault(tid, {}).setdefault(lang, {})[voice_key] = f"{RELEASE_BASE}/{fname}"
-        print(f"Saved audio_releases/{fname} ({voice})")
+        idx_path.write_text(json.dumps(index, indent=2), encoding="utf-8")
 
     idx_path.write_text(json.dumps(index, indent=2), encoding="utf-8")
     print("Updated www/audio-index.json")
