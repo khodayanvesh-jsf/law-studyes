@@ -10,23 +10,34 @@ module.exports = async (req, res) => {
 
   const body = typeof req.body === "string" ? JSON.parse(req.body) : (req.body || {});
   const { topic = "LL.B. Law Topic", question = "", mode = "explain", lang = "en", excerpt = "", content = "" } = body;
-  const notes = String(excerpt || content || "").slice(0, 3000);
-  const langName = { en: "Indian English", te: "natural Telugu (clear spoken style with English legal terms)", hi: "natural Hindi (clear spoken style with English legal terms)" }[lang] || "Indian English";
+  const notes = String(excerpt || content || "").slice(0, 3200);
+  const langName = {
+    en: "natural, warm conversational Indian English",
+    te: "natural spoken Telugu blended smoothly with standard English legal terms",
+    hi: "natural spoken Hindi blended smoothly with standard English legal terms"
+  }[lang] || "natural, warm conversational Indian English";
 
   const modeInstructions = {
-    explain: "Deliver a structured, authoritative Indian LL.B. Professor classroom lecture (320-400 words) with these spoken sections: 1. Introduction and Core Legal Principle, 2. Relevant Statutory Provision / Bare Act, 3. Essential Legal Ingredients, 4. Two Landmark Indian or Common Law Cases with brief facts and ratio, 5. LL.B. Exam Writing Tip and Memory Hook. Speak naturally as if lecturing law students.",
-    podcast: "Write an engaging 10-turn NotebookLM-style legal study podcast (320-380 words) between Professor and Student breaking down this topic deeply with real-life Indian examples and 2 landmark cases. Format EVERY line strictly as 'Professor: ...' or 'Student: ...' on its own line.",
-    cases: "Present the top 3-4 landmark cases and key statutory sections for this topic (240-320 words). For each case give: Case Name, Brief Facts, Legal Principle Held, and Exam Application.",
-    exam_tip: "Give a high-scoring LL.B. exam strategy (220-280 words): exact answer structure (Intro, Essentials, Cases, Conclusion), key statutory phrases to underline, common mistakes students make, and 1 strong memory acronym.",
-    custom: `Answer this LL.B. student doubt thoroughly like a senior Law Professor (200-280 words) with exact section/article numbers, 1-2 relevant cases, and a clear takeaway: ${question}`
+    deepdive: `Write a captivating, NotebookLM-style 2-Host Audio Overview deep-dive (14 to 18 natural conversational turns, ~420-520 words) unpacking the hidden logic of this LL.B. law topic WITHOUT heavy academic jargon.
+Speakers MUST be labeled strictly as "HostA:" (warm, sharp female legal analyst) and "HostB:" (engaging, authoritative male law professor) on every line.
+Style rules:
+- Open with an intriguing hook about why this legal rule matters in real life.
+- Include natural short human reactions ("Yeah.", "Right, and that's the twist.", "Wait, hold on ? so even if...?", "Exactly!").
+- Weave in the exact Indian statutory section/article, 2 landmark Indian/common law cases told like real stories, and a crisp exam takeaway at the end.
+- Zero markdown, zero stage directions in brackets, pure spoken dialogue.`,
+    explain: "Deliver a structured, authoritative Indian LL.B. Professor classroom lecture (320-400 words) with: 1. Core Legal Principle & Real-Life Hook, 2. Bare Act / Statutory Provision, 3. Essential Legal Ingredients, 4. Two Landmark Cases with facts & ratio, 5. LL.B. Exam Writing Tip. Speak naturally as a mentor.",
+    podcast: `Write a lively 12-turn 2-Host legal study podcast (~340-400 words) strictly using "HostA:" and "HostB:" on every line, breaking down this topic with real-life Indian examples and 2 landmark cases. Zero markdown or brackets.`,
+    cases: "Present the top 3-4 landmark cases and statutory sections (240-320 words): Case Name, Brief Facts, Ratio Decidendi, and Exam Application.",
+    exam_tip: "Give a high-scoring LL.B. exam strategy (220-280 words): answer structure, statutory keywords to underline, common mistakes, and 1 strong memory hook.",
+    custom: `Answer this LL.B. student doubt thoroughly like a senior Law Professor (200-280 words) with exact section/article numbers and 1-2 relevant cases: ${question}`
   };
 
   const task = modeInstructions[mode] || modeInstructions.custom;
-  const prompt = `You are a senior, articulate Indian LL.B. Law Professor teaching in ${langName}.
+  const prompt = `You are creating a premium audio study class for Indian 3-Year LL.B. law students in ${langName}.
 Topic: ${topic}
 Task: ${task}
 Reference Notes: ${notes}
-Formatting rules: Output clean spoken plain text only. Never use markdown asterisks (** or *), hashtags (#), or bullet symbols.`;
+Formatting rules: Plain spoken text only. Never use asterisks (** or *), hashtags (#), or bullet symbols.`;
 
   const models = ["gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-3.0-flash-lite"];
   let lastErr = "No response from Gemini";

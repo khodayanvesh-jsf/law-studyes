@@ -1,0 +1,198 @@
+(() => {
+  if (window.LawStudyesOfflineVault) return;
+  const DB_NAME = "LawStudyesOfflineClassesV1";
+  const STORE = "audio_classes";
+
+  function openDB() {
+    return new Promise((resolve, reject) => {
+      const req = indexedDB.open(DB_NAME, 1);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE, { keyPath: "id" });
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+  }
+
+  async function saveClass(rec) {
+    const db = await openDB();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(STORE, "readwrite");
+      tx.objectStore(STORE).put({ ...rec, updatedAt: Date.now() });
+      tx.oncomplete = () => resolve(true);
+      tx.onerror = () => reject(tx.error);
+    });
+  }
+
+  async function getClass(id) {
+    const db = await openDB();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(STORE, "readonly");
+      const req = tx.objectStore(STORE).get(id);
+      req.onsuccess = () => resolve(req.result || null);
+      req.onerror = () => reject(req.error);
+    });
+  }
+
+  async function listClasses() {
+    const db = await openDB();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(STORE, "readonly");
+      const req = tx.objectStore(STORE).getAll();
+      req.onsuccess = () => resolve((req.result || []).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)));
+      req.onerror = () => reject(req.error);
+    });
+  }
+
+  async function deleteClass(id) {
+    const db = await openDB();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(STORE, "readwrite");
+      tx.objectStore(STORE).delete(id);
+      tx.oncomplete = () => resolve(true);
+      tx.onerror = () => reject(tx.error);
+    });
+  }
+
+  // Full-screen NotebookLM-style Dark Aurora Waveform Player
+  let auroraEl = null, auroraAudio = null, auroraUrl = null, animId = null;
+
+  function fmtTime(sec) {
+    if (!isFinite(sec) || sec < 0) return "0:00";
+    const m = Math.floor(sec / 60), s = Math.floor(sec % 60);
+    return `${m}:${s < 10 ? "0" : ""}${s}`;
+  }
+
+  function closeAuroraPlayer() {
+    if (animId) { cancelAnimationFrame(animId); animId = null; }
+    if (auroraAudio) { try { auroraAudio.pause(); } catch {} auroraAudio = null; }
+    if (auroraUrl) { try { URL.revokeObjectURL(auroraUrl); } catch {} auroraUrl = null; }
+    if (auroraEl) { auroraEl.remove(); auroraEl = null; }
+  }
+
+  function openAuroraPlayer(rec) {
+    closeAuroraPlayer();
+    if (window.IndicLecturePlayer) window.IndicLecturePlayer.stop();
+
+    auroraUrl = URL.createObjectURL(rec.audioBlob);
+    auroraAudio = new Audio(auroraUrl);
+    auroraAudio.preload = "auto";
+
+    auroraEl = document.createElement("div");
+    auroraEl.id = "lsAuroraPlayer";
+    auroraEl.style.cssText = "position:fixed;inset:0;z-index:99999;background:#05060A;color:#F5F7FA;display:flex;flex-direction:column;font-family:system-ui,-apple-system,sans-serif;";
+    auroraEl.innerHTML = `
+      <div style="display:flex;align-items:center;justify-content:space-between;padding:16px 18px;border-bottom:1px solid rgba(255,255,255,0.08);">
+        <button id="lsAuBack" style="background:none;border:none;color:#fff;font-size:20px;cursor:pointer;padding:4px 8px;">\u2190</button>
+        <div style="flex:1;min-width:0;padding:0 10px;">
+          <div style="font-size:15px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${rec.title}</div>
+          <div style="font-size:11px;color:#9CA3AF;margin-top:2px;">Saved Offline on Device \u00B7 ${(rec.sizeBytes / 1048576).toFixed(2)} MB \u00B7 ${rec.engine || "Gemini Multi-Speaker"}</div>
+        </div>
+        <button id="lsAuScriptBtn" style="background:rgba(255,255,255,0.1);border:1px solid rgba(255,255,255,0.16);color:#fff;font-size:11.5px;font-weight:600;padding:6px 11px;border-radius:999px;cursor:pointer;">Notes</button>
+      </div>
+
+      <div style="flex:1;position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;overflow:hidden;">
+        <canvas id="lsAuCanvas" style="width:100%;height:260px;display:block;"></canvas>
+        <div id="lsAuScriptBox" style="display:none;position:absolute;inset:14px;background:rgba(12,14,22,0.95);border:1px solid rgba(255,255,255,0.12);border-radius:14px;padding:16px;overflow-y:auto;font-size:13.5px;line-height:1.65;color:#E5E7EB;white-space:pre-wrap;"></div>
+      </div>
+
+      <div style="padding:14px 22px 28px;">
+        <div style="display:flex;justify-content:center;gap:28px;align-items:center;margin-bottom:18px;">
+          <button id="lsAuSpeed" style="background:none;border:1px solid rgba(255,255,255,0.22);color:#fff;font-size:12.5px;font-weight:700;padding:5px 12px;border-radius:999px;cursor:pointer;">1X</button>
+          <span style="font-size:11.5px;color:#A5B4FC;font-weight:600;">OFFLINE CLASS \u2713</span>
+        </div>
+
+        <div style="display:flex;align-items:center;gap:10px;margin-bottom:20px;">
+          <span id="lsAuCur" style="font-size:12px;color:#9CA3AF;min-width:36px;">0:00</span>
+          <input id="lsAuSeek" type="range" min="0" max="100" value="0" style="flex:1;accent-color:#818CF8;cursor:pointer;" />
+          <span id="lsAuDur" style="font-size:12px;color:#9CA3AF;min-width:36px;text-align:right;">0:00</span>
+        </div>
+
+        <div style="display:flex;align-items:center;justify-content:center;gap:34px;">
+          <button id="lsAuBack10" style="width:46px;height:46px;border-radius:50%;border:1px solid rgba(255,255,255,0.2);background:rgba(255,255,255,0.06);color:#fff;font-size:12px;font-weight:700;cursor:pointer;">-10s</button>
+          <button id="lsAuPlay" style="width:68px;height:68px;border-radius:50%;border:none;background:linear-gradient(135deg,#6366F1,#A855F7);color:#fff;font-size:24px;font-weight:700;cursor:pointer;box-shadow:0 0 28px rgba(129,140,248,0.45);">\u25B6</button>
+          <button id="lsAuFwd10" style="width:46px;height:46px;border-radius:50%;border:1px solid rgba(255,255,255,0.2);background:rgba(255,255,255,0.06);color:#fff;font-size:12px;font-weight:700;cursor:pointer;">+10s</button>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(auroraEl);
+
+    const canvas = auroraEl.querySelector("#lsAuCanvas");
+    const ctx = canvas.getContext("2d");
+    const playBtn = auroraEl.querySelector("#lsAuPlay");
+    const seekEl = auroraEl.querySelector("#lsAuSeek");
+    const curEl = auroraEl.querySelector("#lsAuCur");
+    const durEl = auroraEl.querySelector("#lsAuDur");
+    const speedBtn = auroraEl.querySelector("#lsAuSpeed");
+    const scriptBox = auroraEl.querySelector("#lsAuScriptBox");
+    scriptBox.textContent = rec.script || "";
+
+    let phase = 0;
+    function drawWave() {
+      const w = canvas.width = canvas.clientWidth || 360;
+      const h = canvas.height = canvas.clientHeight || 260;
+      ctx.clearRect(0, 0, w, h);
+      const active = auroraAudio && !auroraAudio.paused;
+      phase += active ? 0.055 : 0.012;
+      const ampBase = active ? 46 : 8;
+      const waves = [
+        { color: "rgba(96,165,250,0.65)", freq: 0.014, mul: 1.0, off: 0 },
+        { color: "rgba(167,139,250,0.55)", freq: 0.019, mul: 0.78, off: 1.6 },
+        { color: "rgba(232,121,249,0.45)", freq: 0.025, mul: 0.55, off: 3.1 }
+      ];
+      waves.forEach(wv => {
+        ctx.beginPath();
+        ctx.moveTo(0, h / 2);
+        for (let x = 0; x <= w; x += 4) {
+          const env = Math.sin((x / w) * Math.PI);
+          const y = h / 2 + Math.sin(x * wv.freq + phase + wv.off) * ampBase * wv.mul * env * (0.65 + 0.35 * Math.sin(phase * 1.7 + x * 0.008));
+          ctx.lineTo(x, y);
+        }
+        ctx.lineTo(w, h);
+        ctx.lineTo(0, h);
+        ctx.closePath();
+        const grad = ctx.createLinearGradient(0, h / 2 - 50, 0, h / 2 + 80);
+        grad.addColorStop(0, wv.color);
+        grad.addColorStop(1, "rgba(5,6,10,0)");
+        ctx.fillStyle = grad;
+        ctx.fill();
+      });
+      animId = requestAnimationFrame(drawWave);
+    }
+    drawWave();
+
+    auroraAudio.onloadedmetadata = () => { durEl.textContent = fmtTime(auroraAudio.duration); };
+    auroraAudio.ontimeupdate = () => {
+      curEl.textContent = fmtTime(auroraAudio.currentTime);
+      if (auroraAudio.duration) seekEl.value = String((auroraAudio.currentTime / auroraAudio.duration) * 100);
+    };
+    auroraAudio.onplay = () => { playBtn.textContent = "\u23F8"; };
+    auroraAudio.onpause = () => { playBtn.textContent = "\u25B6"; };
+    auroraAudio.onended = () => { playBtn.textContent = "\u25B6"; };
+
+    playBtn.onclick = () => { if (auroraAudio.paused) auroraAudio.play(); else auroraAudio.pause(); };
+    seekEl.oninput = () => { if (auroraAudio.duration) auroraAudio.currentTime = (Number(seekEl.value) / 100) * auroraAudio.duration; };
+    auroraEl.querySelector("#lsAuBack10").onclick = () => { auroraAudio.currentTime = Math.max(0, auroraAudio.currentTime - 10); };
+    auroraEl.querySelector("#lsAuFwd10").onclick = () => { auroraAudio.currentTime = Math.min(auroraAudio.duration || 9999, auroraAudio.currentTime + 10); };
+    const spds = [1, 1.25, 1.5, 2, 0.75];
+    let si = 0;
+    speedBtn.onclick = () => { si = (si + 1) % spds.length; auroraAudio.playbackRate = spds[si]; speedBtn.textContent = spds[si] + "X"; };
+    auroraEl.querySelector("#lsAuScriptBtn").onclick = () => { scriptBox.style.display = scriptBox.style.display === "none" ? "block" : "none"; };
+    auroraEl.querySelector("#lsAuBack").onclick = closeAuroraPlayer;
+
+    if ("mediaSession" in navigator) {
+      try {
+        navigator.mediaSession.metadata = new MediaMetadata({ title: rec.title, artist: "Law Studyes AI Classroom", album: "Offline LL.B. Audio" });
+        navigator.mediaSession.setActionHandler("play", () => auroraAudio?.play());
+        navigator.mediaSession.setActionHandler("pause", () => auroraAudio?.pause());
+        navigator.mediaSession.setActionHandler("seekbackward", () => { if (auroraAudio) auroraAudio.currentTime = Math.max(0, auroraAudio.currentTime - 10); });
+        navigator.mediaSession.setActionHandler("seekforward", () => { if (auroraAudio) auroraAudio.currentTime = Math.min(auroraAudio.duration || 9999, auroraAudio.currentTime + 10); });
+      } catch {}
+    }
+
+    auroraAudio.play().catch(() => {});
+  }
+
+  window.LawStudyesOfflineVault = { saveClass, getClass, listClasses, deleteClass, openAuroraPlayer, closeAuroraPlayer };
+})();

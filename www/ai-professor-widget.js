@@ -17,7 +17,7 @@
   };
 
   function getTopicTitle() {
-    return document.querySelector("h1")?.textContent?.trim() || document.title || "Law Studyes";
+    return document.querySelector("h1")\u25B6.textContent\u25B6.trim() || document.title || "Law Studyes";
   }
 
   function getTopicExcerpt() {
@@ -42,7 +42,7 @@
       const t = (el.textContent || "").replace(/^\d+\.\s*/, "").trim().toLowerCase();
       return t === curClean || (el.className || "").includes("7B1E2B");
     });
-    return idx >= 0 ? idx : 0;
+    return idx >= 0 \u25B6 idx : 0;
   }
 
   function stepTopic(delta) {
@@ -57,6 +57,9 @@
   function openAudioModalIfClosed() {
     if (document.getElementById("lsUnifiedStudioV2")) return;
     // Find the bottom Audio Studio opener bar/button and click it
+    const playerBtn = Array.from(document.querySelectorAll("button"))
+      .find(el => !el.closest("#lsUnifiedStudioV2") && el.offsetParent !== null && /^Player$/i.test((el.textContent || "").trim()));
+    if (playerBtn) { playerBtn.click(); return; }
     const opener = Array.from(document.querySelectorAll("button, div"))
       .find(el => !el.closest("#lsUnifiedStudioV2") && el.offsetParent !== null &&
         /AUDIO STUDIO|TAP TO OPEN|Select a Topic to Listen/i.test(el.textContent || "") &&
@@ -66,7 +69,7 @@
 
   // Intercept "Listen to Unit X" buttons so they open the Studio for option selection BEFORE playing
   document.addEventListener("click", (e) => {
-    const target = e.target?.closest?.("button, a, [role='button']");
+    const target = e.target\u25B6.closest\u25B6.("button, a, [role='button']");
     if (!target || target.closest("#lsUnifiedStudioV2")) return;
     const txt = (target.textContent || "").replace(/\s+/g, " ").trim();
     if (/Listen\s+to\s+Unit|Play\s+Unit|Unit\s+\d+\s+Audio/i.test(txt) && txt.length < 60) {
@@ -80,7 +83,7 @@
         mountUnifiedStudio();
         const box = document.getElementById("lsUnifiedStudioV2");
         if (box && typeof box.__lsRefreshSetup === "function") {
-          box.__lsRefreshSetup(`${selectedUnitLabel} ready ? choose Voice & Professor Mode, then tap Start Audio Session.`);
+          box.__lsRefreshSetup(`${selectedUnitLabel} ready \u25B6 choose Voice & Professor Mode, then tap Start Audio Session.`);
         }
       }, 220);
     }
@@ -119,7 +122,7 @@
       const title = (btn.textContent || "").trim();
       items.push({
         title,
-        text: i === startIdx ? getTopicExcerpt() : title,
+        text: i === startIdx \u25B6 getTopicExcerpt() : title,
         onSelect: () => {
           btn.click();
           setTimeout(() => {
@@ -187,7 +190,13 @@
       <div style="font-size:10.5px;font-weight:700;letter-spacing:0.06em;color:#7B1E2B;margin-bottom:6px;">3. PROFESSOR & STUDIO MODE</div>
       <div id="lsV2Modes" style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:12px;"></div>
 
-      <button id="lsV2StartBtn" style="width:100%;padding:12px 14px;border-radius:12px;border:none;background:linear-gradient(135deg,#7B1E2B 0%,#A12A3B 100%);color:#fff;font-size:13.5px;font-weight:700;cursor:pointer;box-shadow:0 4px 12px rgba(123,30,43,0.28);margin-bottom:10px;">? Start Audio Session</button>
+      <button id="lsV2DeepDiveBtn" style="width:100%;padding:11px 14px;border-radius:12px;border:none;background:linear-gradient(135deg,#1E1B4B 0%,#4F46E5 55%,#7C3AED 100%);color:#fff;font-size:13px;font-weight:700;cursor:pointer;box-shadow:0 4px 14px rgba(79,70,229,0.32);margin-bottom:8px;">✨ Generate & Save Notebook Deep-Dive (Offline)</button>
+      <div id="lsV2VaultRow" style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:7px 10px;border-radius:9px;background:#F3E8FF;border:1px solid #DDD6FE;font-size:11.5px;color:#4C1D95;margin-bottom:10px;">
+        <span id="lsV2VaultInfo">Offline Classes: checking...</span>
+        <button id="lsV2OpenVaultBtn" style="padding:4px 9px;border-radius:7px;border:none;background:#4F46E5;color:#fff;font-size:11px;font-weight:700;cursor:pointer;">My Saved Classes</button>
+      </div>
+      <div id="lsV2VaultList" style="display:none;margin-bottom:10px;max-height:160px;overflow-y:auto;background:#fff;border:1px solid #DDD6FE;border-radius:10px;padding:8px;"></div>
+      <button id="lsV2StartBtn" style="width:100%;padding:12px 14px;border-radius:12px;border:none;background:linear-gradient(135deg,#7B1E2B 0%,#A12A3B 100%);color:#fff;font-size:13.5px;font-weight:700;cursor:pointer;box-shadow:0 4px 12px rgba(123,30,43,0.28);margin-bottom:10px;">\u25B6 Start Audio Session</button>
 
       <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;">
         <button id="lsV2Prev" style="flex:1;padding:8px;border-radius:9px;border:1px solid #E5D5C5;background:#fff;font-size:12px;font-weight:600;cursor:pointer;">Prev</button>
@@ -229,17 +238,17 @@
     topicEl.textContent = getTopicTitle();
 
     function stylePill(el, active) {
-      el.style.border = active ? "1.5px solid #7B1E2B" : "1px solid #E5D5C5";
-      el.style.background = active ? "#7B1E2B" : "#fff";
-      el.style.color = active ? "#fff" : "#1F1B18";
+      el.style.border = active \u25B6 "1.5px solid #7B1E2B" : "1px solid #E5D5C5";
+      el.style.background = active \u25B6 "#7B1E2B" : "#fff";
+      el.style.color = active \u25B6 "#fff" : "#1F1B18";
     }
 
     function updateStartLabel() {
       const snap = window.IndicLecturePlayer.getState();
-      const vName = snap.voice?.label || "EN Female";
-      const mName = MODE_META[selectedMode]?.name || "Prof. Lecture";
-      const sName = selectedScope === "unit" ? (selectedUnitLabel || "Complete Unit") : "Current Topic";
-      startBtn.textContent = `? Start ${mName} ? ${sName} (${vName.split(" ")[0]})`;
+      const vName = snap.voice\u25B6.label || "EN Female";
+      const mName = MODE_META[selectedMode]\u25B6.name || "Prof. Lecture";
+      const sName = selectedScope === "unit" \u25B6 (selectedUnitLabel || "Complete Unit") : "Current Topic";
+      startBtn.textContent = `\u25B6 Start ${mName} \u25B6 ${sName} (${vName.split(" ")[0]})`;
       stylePill(scopeTopicBtn, selectedScope === "topic");
       stylePill(scopeUnitBtn, selectedScope === "unit");
       unitSubEl.textContent = selectedUnitLabel || "All topics in unit";
@@ -251,7 +260,7 @@
         const btn = document.createElement("button");
         btn.textContent = v.label;
         const active = i === activeIdx;
-        btn.style.cssText = `padding:7px 9px;border-radius:9px;font-size:12px;font-weight:${active ? "700" : "500"};cursor:pointer;border:${active ? "1.5px solid #7B1E2B" : "1px solid #E5D5C5"};background:${active ? "#7B1E2B" : "#fff"};color:${active ? "#fff" : "#1F1B18"};`;
+        btn.style.cssText = `padding:7px 9px;border-radius:9px;font-size:12px;font-weight:${active \u25B6 "700" : "500"};cursor:pointer;border:${active \u25B6 "1.5px solid #7B1E2B" : "1px solid #E5D5C5"};background:${active \u25B6 "#7B1E2B" : "#fff"};color:${active \u25B6 "#fff" : "#1F1B18"};`;
         btn.onclick = () => {
           window.IndicLecturePlayer.switchVoice(i);
           updateStartLabel();
@@ -266,13 +275,111 @@
         const btn = document.createElement("button");
         btn.setAttribute("data-mode", key);
         const active = key === selectedMode;
-        btn.style.cssText = `padding:8px 9px;border-radius:10px;text-align:left;cursor:pointer;border:${active ? "1.5px solid #7B1E2B" : "1px solid #E5D5C5"};background:${active ? "#7B1E2B" : "#fff"};color:${active ? "#fff" : "#1F1B18"};`;
+        btn.style.cssText = `padding:8px 9px;border-radius:10px;text-align:left;cursor:pointer;border:${active \u25B6 "1.5px solid #7B1E2B" : "1px solid #E5D5C5"};background:${active \u25B6 "#7B1E2B" : "#fff"};color:${active \u25B6 "#fff" : "#1F1B18"};`;
         btn.innerHTML = `<div style="font-size:12px;font-weight:700;">${info.name}</div><div style="font-size:10px;opacity:0.85;margin-top:1px;">${info.desc}</div>`;
         btn.onclick = () => {
           selectedMode = key;
-          renderModes();
+          async function refreshVaultInfo() {
+      const infoEl = box.querySelector("#lsV2VaultInfo");
+      const listEl = box.querySelector("#lsV2VaultList");
+      if (!window.LawStudyesOfflineVault || !infoEl) return;
+      const items = await window.LawStudyesOfflineVault.listClasses();
+      const totalMb = items.reduce((a, x) => a + (x.sizeBytes || 0), 0) / 1048576;
+      infoEl.textContent = items.length \u25B6 `Saved Offline: ${items.length} class${items.length > 1 \u25B6 "es" : ""} (${totalMb.toFixed(1)} MB)` : "Offline Vault: 0 saved classes yet";
+      if (listEl) {
+        listEl.innerHTML = items.length \u25B6 "" : '<div style="font-size:11.5px;color:#6B7280;">Generate any Deep-Dive Class to save it offline on your device.</div>';
+        items.forEach(item => {
+          const row = document.createElement("div");
+          row.style.cssText = "display:flex;justify-content:space-between;align-items:center;gap:6px;padding:6px 4px;border-bottom:1px solid #F3F4F6;font-size:12px;";
+          row.innerHTML = `<div style="flex:1;min-width:0;"><div style="font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${item.title}</div><div style="font-size:10.5px;color:#6B7280;">${(item.sizeBytes/1048576).toFixed(2)} MB · Offline</div></div>`;
+          const pBtn = document.createElement("button");
+          pBtn.textContent = "▶ Play";
+          pBtn.style.cssText = "padding:4px 9px;border-radius:7px;border:none;background:#4F46E5;color:#fff;font-size:11px;font-weight:700;cursor:pointer;";
+          pBtn.onclick = () => window.LawStudyesOfflineVault.openAuroraPlayer(item);
+          const dBtn = document.createElement("button");
+          dBtn.textContent = "×";
+          dBtn.style.cssText = "padding:4px 7px;border-radius:7px;border:1px solid #E5E7EB;background:#fff;color:#6B7280;font-size:11px;cursor:pointer;";
+          dBtn.onclick = async () => { await window.LawStudyesOfflineVault.deleteClass(item.id); refreshVaultInfo(); };
+          row.appendChild(pBtn);
+          row.appendChild(dBtn);
+          listEl.appendChild(row);
+        });
+      }
+    }
+
+    box.querySelector("#lsV2OpenVaultBtn").onclick = () => {
+      const listEl = box.querySelector("#lsV2VaultList");
+      listEl.style.display = listEl.style.display === "none" \u25B6 "block" : "none";
+      refreshVaultInfo();
+    };
+
+    box.querySelector("#lsV2DeepDiveBtn").onclick = async () => {
+      const snap = window.IndicLecturePlayer.getState();
+      const v = snap.voice;
+      const list = findTopicButtons();
+      const title = selectedScope === "unit" \u25B6 `${selectedUnitLabel || "Unit"} Deep-Dive: ${getTopicTitle()}` : `Deep-Dive: ${getTopicTitle()}`;
+      const cacheId = `${title.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 80)}::${v.lang}`;
+
+      if (window.LawStudyesOfflineVault) {
+        const cached = await window.LawStudyesOfflineVault.getClass(cacheId);
+        if (cached && cached.audioBlob) {
+          statusEl.textContent = "Opening saved offline Audio Class (0 data used)...";
+          window.LawStudyesOfflineVault.openAuroraPlayer(cached);
+          return;
+        }
+      }
+
+      const unitOutline = selectedScope === "unit" && list.length
+        \u25B6 "Unit Topics: " + list.map(b => (b.textContent || "").trim()).join(" | ") + "\n\nNotes: " : "";
+      const excerpt = (unitOutline + getTopicExcerpt()).slice(0, 3200);
+      statusEl.textContent = `Step 1/2: Writing Notebook Deep-Dive script (${v.lang.toUpperCase()})...`;
+
+      try {
+        const sr = await fetch("https://law-studyes.vercel.app/api/ask-professor", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ mode: "deepdive", lang: v.lang, topic: title, excerpt })
+        });
+        const sd = await sr.json();
+        if (!sd.answer) throw new Error(sd.error || "Script generation failed");
+
+        statusEl.textContent = "Step 2/2: Synthesizing Gemini Multi-Speaker Audio & saving offline...";
+        const ar = await fetch("https://law-studyes.vercel.app/api/podcast-audio", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ script: sd.answer, lang: v.lang, style: "podcast" })
+        });
+
+        if (ar.ok && (ar.headers.get("content-type") || "").includes("audio")) {
+          const blob = await ar.blob();
+          const rec = {
+            id: cacheId,
+            title,
+            lang: v.lang,
+            script: sd.answer,
+            audioBlob: blob,
+            sizeBytes: blob.size,
+            engine: ar.headers.get("x-audio-engine") || "Gemini Multi-Speaker"
+          };
+          if (window.LawStudyesOfflineVault) await window.LawStudyesOfflineVault.saveClass(rec);
+          refreshVaultInfo();
+          statusEl.textContent = `Saved offline (${(blob.size / 1048576).toFixed(2)} MB) — opening Aurora Player!`;
+          window.LawStudyesOfflineVault.openAuroraPlayer(rec);
+        } else {
+          // Graceful fallback to chunked neural streaming
+          statusEl.textContent = "Playing 2-Host Deep-Dive via Neural Stream...";
+          window.IndicLecturePlayer.play({ text: sd.answer, title, playMode: "podcast", isPodcast: true });
+        }
+      } catch (err) {
+        statusEl.textContent = "Could not generate Deep-Dive: " + (err.message || err);
+      }
+    };
+
+    refreshVaultInfo();
+
+    renderModes();
           updateStartLabel();
-          statusEl.textContent = `Selected ${info.name} ? tap Start Audio Session to begin.`;
+          statusEl.textContent = `Selected ${info.name} \u25B6 tap Start Audio Session to begin.`;
         };
         modesWrap.appendChild(btn);
       });
@@ -283,17 +390,17 @@
       const v = snap.voice;
       const list = findTopicButtons();
       const scopeTitle = selectedScope === "unit"
-        ? `${selectedUnitLabel || "Complete Unit"} (${list.length || 1} Topics) ? ${getTopicTitle()}`
+        \u25B6 `${selectedUnitLabel || "Complete Unit"} (${list.length || 1} Topics) \u25B6 ${getTopicTitle()}`
         : getTopicTitle();
       const unitOutline = selectedScope === "unit" && list.length
-        ? "Unit Topics: " + list.map(b => (b.textContent || "").trim()).join(" | ") + "\n\nCurrent Topic Notes: "
+        \u25B6 "Unit Topics: " + list.map(b => (b.textContent || "").trim()).join(" | ") + "\n\nCurrent Topic Notes: "
         : "";
       const excerpt = (unitOutline + getTopicExcerpt()).slice(0, 3000);
 
       const aiBox = box.querySelector("#lsV2AiBox");
       const aiTitle = box.querySelector("#lsV2AiTitle");
       const aiBody = box.querySelector("#lsV2AiBody");
-      const mName = mode === "custom" ? "AI Doubt Answer" : (MODE_META[mode]?.name || "AI Professor");
+      const mName = mode === "custom" \u25B6 "AI Doubt Answer" : (MODE_META[mode]\u25B6.name || "AI Professor");
       lastAiMode = mode;
       aiBox.style.display = "block";
       aiTitle.textContent = `${mName} (${v.lang.toUpperCase()})`;
@@ -312,7 +419,7 @@
           window.IndicLecturePlayer.play({
             text: lastAiText,
             title: `${mName}: ${getTopicTitle()}`,
-            playMode: mode === "podcast" ? "podcast" : "ai",
+            playMode: mode === "podcast" \u25B6 "podcast" : "ai",
             isPodcast: mode === "podcast"
           });
         }
@@ -334,7 +441,7 @@
     function syncFromEngine(snap) {
       statusEl.textContent = snap.statusText || "Ready.";
       if (snap.title && topicEl.textContent !== snap.title) topicEl.textContent = snap.title;
-      pauseBtn.textContent = (snap.playing && !snap.paused) ? "Pause" : (snap.paused ? "Resume" : "Play");
+      pauseBtn.textContent = (snap.playing && !snap.paused) \u25B6 "Pause" : (snap.paused \u25B6 "Resume" : "Play");
       renderVoices(snap.voiceIdx);
       updateStartLabel();
     }
@@ -346,8 +453,8 @@
       if (msg) statusEl.textContent = msg;
     };
 
-    scopeTopicBtn.onclick = () => { selectedScope = "topic"; updateStartLabel(); statusEl.textContent = "Selected Current Topic ? tap Start Audio Session."; };
-    scopeUnitBtn.onclick = () => { selectedScope = "unit"; updateStartLabel(); statusEl.textContent = "Selected Complete Unit ? tap Start Audio Session."; };
+    scopeTopicBtn.onclick = () => { selectedScope = "topic"; updateStartLabel(); statusEl.textContent = "Selected Current Topic \u25B6 tap Start Audio Session."; };
+    scopeUnitBtn.onclick = () => { selectedScope = "unit"; updateStartLabel(); statusEl.textContent = "Selected Complete Unit \u25B6 tap Start Audio Session."; };
     startBtn.onclick = () => startConfiguredSession();
 
     pauseBtn.onclick = () => window.IndicLecturePlayer.togglePlayPause(getTopicExcerpt(), getTopicTitle());
@@ -377,18 +484,18 @@
     box.querySelector("#lsV2Loop").onclick = (e) => {
       loopOn = !loopOn;
       window.IndicLecturePlayer.setLoop(loopOn);
-      e.target.textContent = `Loop: ${loopOn ? "ON" : "OFF"}`;
+      e.target.textContent = `Loop: ${loopOn \u25B6 "ON" : "OFF"}`;
     };
     box.querySelector("#lsV2Speed").onclick = (e) => {
       rate = speeds[(speeds.indexOf(rate) + 1) % speeds.length];
       window.IndicLecturePlayer.setRate(rate);
-      e.target.textContent = `Speed: ${rate.toFixed(rate % 1 ? 2 : 1)}x`;
+      e.target.textContent = `Speed: ${rate.toFixed(rate % 1 \u25B6 2 : 1)}x`;
     };
     const sleeps = [0, 15, 30, 45, 60];
     box.querySelector("#lsV2Sleep").onclick = (e) => {
       if (sleepTimer) { clearTimeout(sleepTimer); sleepTimer = null; }
       sleepMins = sleeps[(sleeps.indexOf(sleepMins) + 1) % sleeps.length];
-      e.target.textContent = `Sleep: ${sleepMins ? sleepMins + "m" : "OFF"}`;
+      e.target.textContent = `Sleep: ${sleepMins \u25B6 sleepMins + "m" : "OFF"}`;
       if (sleepMins) sleepTimer = setTimeout(() => window.IndicLecturePlayer.stop(), sleepMins * 60000);
     };
 
@@ -401,7 +508,7 @@
         window.IndicLecturePlayer.play({
           text: lastAiText,
           title: `Studio Replay: ${getTopicTitle()}`,
-          playMode: lastAiMode === "podcast" ? "podcast" : "ai",
+          playMode: lastAiMode === "podcast" \u25B6 "podcast" : "ai",
           isPodcast: lastAiMode === "podcast"
         });
       }
