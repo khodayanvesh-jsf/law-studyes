@@ -53,7 +53,7 @@
       const btn = list[i];
       const subTitle = (btn.textContent || "").replace(/\s+/g, " ").trim();
       btn.click();
-      await new Promise(r => setTimeout(r, 75));
+      await new Promise(r => setTimeout(r, 35));
       const body = getTopicExcerpt().slice(0, perLimit);
       sections.push("[Sub-Unit " + (i + 1) + ": " + subTitle + "]\n" + body);
     }
@@ -141,27 +141,93 @@
     }
   }
 
-  // Client-side MP3 stitching fallback for Telugu/Hindi (or if Gemini Multi-Speaker times out)
+  // Fast 4-way parallel MP3 synthesis + stitching (preserves exact dialogue order)
   async function stitchNeuralPodcastMp3(script, lang, onProgress) {
-    const lines = String(script || "").split(/\n+/).map(l => l.trim()).filter(Boolean);
-    const parts = [];
-    for (let i = 0; i < lines.length; i++) {
-      const isHostA = /^(HostA|Student|Host\s*A)\s*:/i.test(lines[i]);
-      const clean = lines[i].replace(/^(HostA|HostB|Professor|Student|Host\s*[AB12])\s*:\s*/i, "").trim().slice(0, 420);
-      if (!clean) continue;
-      if (onProgress) onProgress(i + 1, lines.length);
-      const r = await fetch("https://law-studyes.vercel.app/api/tts", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ lang, voice: isHostA ? "prof_female" : "prof_male", text: clean })
-      });
-      if (r.ok) {
-        const ab = await r.arrayBuffer();
-        if (ab.byteLength > 400) parts.push(ab);
+    const rawLines = String(script || "").split(/\n+/).map(l => l.trim()).filter(Boolean);
+    const jobs = [];
+    rawLines.forEach((line) => {
+      const isHostA = /^(HostA|Student|Host\s*A)\s*:/i.test(line);
+      const clean = line.replace(/^(HostA|HostB|Professor|Student|Host\s*[AB12])\s*:\s*/i, "").trim().slice(0, 420);
+      if (clean) jobs.push({ voice: isHostA ? "prof_female" : "prof_male", text: clean });
+    });
+    if (!jobs.length) throw new Error("Empty dialogue");
+
+    const results = new Array(jobs.length);
+    let nextIdx = 0, done = 0;
+    async function worker() {
+      while (nextIdx < jobs.length) {
+        const idx = nextIdx++;
+        const job = jobs[idx];
+        try {
+          const r = await fetch("https://law-studyes.vercel.app/api/tts", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ lang, voice: job.voice, text: job.text })
+          });
+          if (r.ok) {
+            const ab = await r.arrayBuffer();
+            if (ab.byteLength > 400) results[idx] = ab;
+          }
+        } catch {}
+        done++;
+        if (onProgress) onProgress(done, jobs.length);
       }
     }
+    await Promise.all([worker(), worker(), worker(), worker()]);
+    const parts = results.filter(Boolean);
     if (!parts.length) throw new Error("No audio chunks generated");
     return new Blob(parts, { type: "audio/mpeg" });
+  }
+
+  // Floating Background Progress & Completion Notification Popup
+  function showBgProgress(msg) {
+    let el = document.getElementById("lsBgJobPill");
+    if (!el) {
+      el = document.createElement("div");
+      el.id = "lsBgJobPill";
+      el.style.cssText = "position:fixed;top:14px;right:14px;z-index:99998;max-width:340px;padding:10px 14px;border-radius:12px;background:#1E1B4B;color:#fff;font-family:system-ui,sans-serif;font-size:12px;box-shadow:0 8px 24px rgba(0,0,0,0.28);border:1px solid rgba(165,180,252,0.35);";
+      document.body.appendChild(el);
+    }
+    el.innerHTML = '<div style="font-weight:700;color:#C7D2FE;margin-bottom:2px;">⚡ Preparing Audio Class in Background</div><div id="lsBgJobMsg"></div><div style="font-size:10.5px;color:#A5B4FC;margin-top:3px;">You can keep reading — we will notify you when ready.</div>';
+    el.querySelector("#lsBgJobMsg").textContent = msg;
+  }
+
+  function hideBgProgress() {
+    const el = document.getElementById("lsBgJobPill");
+    if (el) el.remove();
+  }
+
+  function showReadyNotification(rec, onRefresh) {
+    hideBgProgress();
+    if (navigator.vibrate) { try { navigator.vibrate([90, 50, 90]); } catch {} }
+    if ("Notification" in window && Notification.permission === "granted") {
+      try {
+        const n = new Notification("Audio Class Ready ✨", { body: rec.subject + " · " + rec.title });
+        n.onclick = () => { window.focus(); window.LawStudyesOfflineVault.openAuroraPlayer(rec, onRefresh); };
+      } catch {}
+    }
+    const old = document.getElementById("lsReadyNotif");
+    if (old) old.remove();
+    const nEl = document.createElement("div");
+    nEl.id = "lsReadyNotif";
+    nEl.style.cssText = "position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:99999;width:min(94vw,420px);padding:12px 14px;border-radius:14px;background:linear-gradient(135deg,#064E3B 0%,#065F46 100%);color:#fff;font-family:system-ui,sans-serif;box-shadow:0 12px 32px rgba(0,0,0,0.35);border:1px solid rgba(110,231,183,0.4);display:flex;align-items:center;gap:10px;";
+    const txt = document.createElement("div");
+    txt.style.cssText = "flex:1;min-width:0;";
+    txt.innerHTML = '<div style="font-size:11px;font-weight:700;color:#A7F3D0;text-transform:uppercase;letter-spacing:0.05em;">✨ Audio Class Ready</div><div id="lsNotifTitle" style="font-size:13px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;"></div><div id="lsNotifSub" style="font-size:11px;color:#D1FAE5;"></div>';
+    txt.querySelector("#lsNotifTitle").textContent = rec.title;
+    txt.querySelector("#lsNotifSub").textContent = rec.subject + " · " + rec.unit + " · " + (rec.lang || "EN").toUpperCase();
+    const playBtn = document.createElement("button");
+    playBtn.textContent = "▶ Play";
+    playBtn.style.cssText = "padding:7px 12px;border-radius:9px;border:none;background:#fff;color:#065F46;font-size:12px;font-weight:800;cursor:pointer;white-space:nowrap;";
+    playBtn.onclick = () => { nEl.remove(); window.LawStudyesOfflineVault.openAuroraPlayer(rec, onRefresh); };
+    const closeBtn = document.createElement("button");
+    closeBtn.textContent = "×";
+    closeBtn.style.cssText = "background:none;border:none;color:#A7F3D0;font-size:18px;cursor:pointer;padding:0 4px;";
+    closeBtn.onclick = () => nEl.remove();
+    nEl.appendChild(txt);
+    nEl.appendChild(playBtn);
+    nEl.appendChild(closeBtn);
+    document.body.appendChild(nEl);
   }
 
   function startFullUnitDirect() {
@@ -500,7 +566,11 @@
         const allSub = await collectAllUnitSubUnits();
         excerpt = allSub.digest;
       }
-      statusEl.textContent = "Step 1/2: Writing Notebook Deep-Dive script (" + lang.toUpperCase() + ")...";
+      if ("Notification" in window && Notification.permission === "default") {
+          Notification.requestPermission().catch(() => {});
+        }
+        const updateMsg = (m) => { statusEl.textContent = m; showBgProgress(m); };
+        updateMsg("Step 1/2: Writing Deep-Dive script (" + lang.toUpperCase() + ")...");
 
       try {
         const sr = await fetch("https://law-studyes.vercel.app/api/ask-professor", {
@@ -513,7 +583,7 @@
 
         let blob = null, engineName = "Gemini Multi-Speaker";
         if (lang === "en") {
-          statusEl.textContent = "Step 2/2: Synthesizing Gemini Multi-Speaker Audio...";
+          updateMsg("Step 2/2: Synthesizing Gemini Multi-Speaker Audio...");
           const ar = await fetch("https://law-studyes.vercel.app/api/podcast-audio", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
@@ -525,9 +595,9 @@
           }
         }
         if (!blob) {
-          statusEl.textContent = "Step 2/2: Building 2-Host Neural Audio Class (" + lang.toUpperCase() + ")...";
+          updateMsg("Step 2/2: Fast parallel 2-Host Audio (" + lang.toUpperCase() + ")...");
           blob = await stitchNeuralPodcastMp3(sd.answer, lang, (cur, tot) => {
-            statusEl.textContent = "Step 2/2: Building 2-Host Audio (" + cur + "/" + tot + ")...";
+            updateMsg("Step 2/2: Building Audio (" + cur + "/" + tot + ")...");
           });
           engineName = "Neural 2-Host (" + lang.toUpperCase() + ")";
         }
@@ -536,9 +606,10 @@
         if (window.LawStudyesOfflineVault) await window.LawStudyesOfflineVault.saveClass(rec);
         refreshVaultInfo();
         syncDeepDiveBtn();
-        statusEl.textContent = "Saved under " + subject + " \u00B7 " + unit + " (" + (blob.size / 1048576).toFixed(2) + " MB).";
-        window.LawStudyesOfflineVault.openAuroraPlayer(rec, refreshVaultInfo);
+        statusEl.textContent = "Ready under " + subject + " \u00B7 " + unit + " (" + (blob.size / 1048576).toFixed(2) + " MB).";
+        showReadyNotification(rec, refreshVaultInfo);
       } catch (err) {
+        hideBgProgress();
         statusEl.textContent = "Could not generate Deep-Dive: " + (err && err.message ? err.message : err);
       }
     };
