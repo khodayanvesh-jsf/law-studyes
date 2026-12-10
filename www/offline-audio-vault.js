@@ -5,10 +5,11 @@
 
   function openDB() {
     return new Promise((resolve, reject) => {
-      const req = indexedDB.open(DB_NAME, 1);
+      const req = indexedDB.open(DB_NAME, 2);
       req.onupgradeneeded = () => {
         const db = req.result;
         if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE, { keyPath: "id" });
+        if (!db.objectStoreNames.contains("qa_sheets")) db.createObjectStore("qa_sheets", { keyPath: "id" });
       };
       req.onsuccess = () => resolve(req.result);
       req.onerror = () => reject(req.error);
@@ -256,5 +257,91 @@
     auroraAudio.play().catch(() => {});
   }
 
-  window.LawStudyesOfflineVault = { saveClass, updateProgress, getClass, listClasses, deleteClass, openAuroraPlayer, closeAuroraPlayer };
+
+  async function saveQA(rec) {
+    const db = await openDB();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction("qa_sheets", "readwrite");
+      tx.objectStore("qa_sheets").put({ ...rec, updatedAt: Date.now() });
+      tx.oncomplete = () => resolve(true);
+      tx.onerror = () => reject(tx.error);
+    });
+  }
+
+  async function listQA() {
+    const db = await openDB();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction("qa_sheets", "readonly");
+      const req = tx.objectStore("qa_sheets").getAll();
+      req.onsuccess = () => resolve((req.result || []).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)));
+      req.onerror = () => reject(req.error);
+    });
+  }
+
+  async function deleteQA(id) {
+    const db = await openDB();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction("qa_sheets", "readwrite");
+      tx.objectStore("qa_sheets").delete(id);
+      tx.oncomplete = () => resolve(true);
+      tx.onerror = () => reject(tx.error);
+    });
+  }
+
+  function buildA4Html(rec) {
+    const esc = (s) => String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    const dt = new Date(rec.updatedAt || Date.now()).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
+    return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(rec.title)}</title><style>
+@page { size: A4; margin: 18mm; }
+body { font-family: Georgia, "Noto Sans Telugu", "Noto Sans Devanagari", serif; color: #1F1B18; line-height: 1.65; max-width: 780px; margin: 0 auto; padding: 20px; }
+.hdr { border-bottom: 2px solid #7B1E2B; padding-bottom: 10px; margin-bottom: 16px; }
+.brand { font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: #7B1E2B; font-weight: 700; }
+h1 { font-size: 20px; margin: 4px 0; color: #1F1B18; }
+.meta { font-size: 12px; color: #5F554E; }
+.qbox { background: #FBF7F2; border-left: 4px solid #7B1E2B; padding: 10px 14px; margin: 14px 0; font-size: 13.5px; }
+.ans { white-space: pre-wrap; font-size: 14px; }
+.ftr { margin-top: 24px; padding-top: 8px; border-top: 1px solid #E5D5C5; font-size: 11px; color: #78716C; text-align: center; }
+</style></head><body>
+<div class="hdr"><div class="brand">Law Studyes \u00B7 3-Year LL.B. Professor Q&amp;A Sheet (A4)</div><h1>${esc(rec.title)}</h1><div class="meta">${esc(rec.subject || "Law Studyes")} \u00B7 ${esc(rec.unit || "Unit 1")} \u00B7 ${esc((rec.lang || "EN").toUpperCase())} \u00B7 ${dt}</div></div>
+${rec.question ? `<div class="qbox"><strong>Question(s):</strong><br>${esc(rec.question)}</div>` : ""}
+<div class="ans">${esc(rec.answer)}</div>
+<div class="ftr">Generated with Law Studyes AI Professor \u00B7 Ready for A4 Print &amp; Exam Revision</div>
+</body></html>`;
+  }
+
+  async function exportQASheet(rec, action = "print") {
+    const html = buildA4Html(rec);
+    const safeName = (rec.title || "LawStudyes-QA").replace(/[^a-z0-9]+/gi, "_").slice(0, 48) + ".html";
+    // Native Android Capacitor Filesystem + Share fallback (prevents WebView "Save cancelled")
+    const cap = window.Capacitor && window.Capacitor.Plugins;
+    if (cap && cap.Filesystem && cap.Share) {
+      try {
+        const res = await cap.Filesystem.writeFile({ path: safeName, data: html, directory: "CACHE", encoding: "utf8" });
+        await cap.Share.share({ title: rec.title, text: "Law Studyes A4 Q&A Sheet", url: res.uri, dialogTitle: "Save or Print A4 Q&A Sheet" });
+        return true;
+      } catch {}
+    }
+    if (action === "download") {
+      const blob = new Blob([html], { type: "text/html;charset=utf-8" });
+      const u = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = u;
+      a.download = safeName;
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(() => { a.remove(); URL.revokeObjectURL(u); }, 800);
+      return true;
+    }
+    const w = window.open("", "_blank");
+    if (w) {
+      w.document.open();
+      w.document.write(html);
+      w.document.close();
+      setTimeout(() => { try { w.focus(); w.print(); } catch {} }, 350);
+      return true;
+    }
+    return exportQASheet(rec, "download");
+  }
+
+  window.LawStudyesOfflineVault = { saveClass, updateProgress, getClass, listClasses, deleteClass, openAuroraPlayer, closeAuroraPlayer, saveQA, listQA, deleteQA, exportQASheet };
 })();
