@@ -33,29 +33,23 @@
       return true;
     }
 
-    // Locate the Audio Player modal root via its heading
-    const titleNode = Array.from(document.querySelectorAll("h2,h3,div,span"))
-      .find(el => el.children.length === 0 && /Law Studyes Audio Player/i.test(el.textContent || ""));
-    if (!titleNode) return false;
+    // Locate the Audio Player modal card regardless of icons inside headings
+    const marker = Array.from(document.querySelectorAll("button,h2,h3,div,span"))
+      .find(el => /Import NotebookLM Audio|Law Studyes Audio Player/i.test(el.textContent || "") && (el.textContent || "").length < 80);
+    if (!marker) return false;
 
-    let card = titleNode.parentElement;
-    while (card && card !== document.body && card.querySelectorAll("button").length < 5) {
+    let card = marker.parentElement;
+    while (card && card !== document.body) {
+      const cls = String(card.className || "");
+      if (/rounded|bg-white|modal|shadow/i.test(cls) && card.querySelectorAll("button").length >= 5) break;
       card = card.parentElement;
     }
     if (!card || card === document.body) return false;
 
-    // Keep only the top header row (title + close button) and hide every legacy control below it
-    const headerRow = titleNode.closest("div.flex, header") || titleNode.parentElement;
+    // Keep only the top header row (with Close button) and hide every legacy section below it
+    const headerRow = card.firstElementChild;
     Array.from(card.children).forEach(ch => {
-      if (ch !== headerRow && !ch.contains(headerRow) && ch.id !== "lsUnifiedStudioV2") {
-        ch.style.display = "none";
-      } else if (ch.contains(headerRow) && ch !== headerRow) {
-        Array.from(ch.children).forEach(sub => {
-          if (sub !== headerRow && !sub.contains(headerRow) && sub.id !== "lsUnifiedStudioV2") {
-            sub.style.display = "none";
-          }
-        });
-      }
+      if (ch !== headerRow && ch.id !== "lsUnifiedStudioV2") ch.style.display = "none";
     });
 
     const voices = window.IndicLecturePlayer?.VOICES || [
@@ -112,7 +106,7 @@
         <div id="lsV2Ans" style="font-size:12.5px;line-height:1.5;max-height:190px;overflow:auto;white-space:pre-wrap;color:#1F1B18;"></div>
       </div>
     `;
-    (headerRow.parentElement || card).appendChild(box);
+    card.appendChild(box);
     box.querySelector("#lsV2Topic").textContent = getCtx().topic;
 
     const statusEl = box.querySelector("#lsV2Status");
