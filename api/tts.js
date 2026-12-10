@@ -12,11 +12,23 @@ const VOICE_MAP = {
 function sanitizeForSsml(raw) {
   return String(raw || "")
     .replace(/&/g, " and ")
-    .replace(/[<>]/g, " ")
-    .replace(/[^\p{L}\p{N}\p{P}\p{Z}]/gu, " ")
+    .replace(/\+/g, " plus ")
+    .replace(/=/g, " equals ")
+    .replace(/[<>"'`\\/{}\[\]|~^]/g, " ")
+    .replace(/[^\p{L}\p{N}.,!?;:()\-\s]/gu, " ")
     .replace(/\s+/g, " ")
     .trim()
-    .slice(0, 900);
+    .slice(0, 700);
+}
+
+async function synthesizeOnce(voiceName, text) {
+  const tts = new MsEdgeTTS();
+  await tts.setMetadata(voiceName, OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3);
+  const out = tts.toStream(text);
+  const stream = out.audioStream || out;
+  const chunks = [];
+  for await (const chunk of stream) chunks.push(Buffer.from(chunk));
+  return Buffer.concat(chunks);
 }
 
 module.exports = async (req, res) => {
@@ -32,18 +44,16 @@ module.exports = async (req, res) => {
   const text = sanitizeForSsml(body.text);
   if (!text) return res.status(400).json({ error: "Missing text" });
 
-  try {
-    const tts = new MsEdgeTTS();
-    await tts.setMetadata(voiceName, OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3);
-    const out = tts.toStream(text);
-    const stream = out.audioStream || out;
-    const chunks = [];
-    for await (const chunk of stream) chunks.push(Buffer.from(chunk));
-    const buf = Buffer.concat(chunks);
-    res.setHeader("Content-Type", "audio/mpeg");
-    res.setHeader("Cache-Control", "public, max-age=86400");
-    return res.status(200).send(buf);
-  } catch (e) {
-    return res.status(502).json({ error: String(e) });
+  let lastErr = "";
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const buf = await synthesizeOnce(voiceName, text);
+      if (buf.length > 500) {
+        res.setHeader("Content-Type", "audio/mpeg");
+        res.setHeader("Cache-Control", "public, max-age=86400");
+        return res.status(200).send(buf);
+      }
+    } catch (e) { lastErr = String(e); }
   }
+  return res.status(502).json({ error: lastErr || "TTS failed" });
 };
