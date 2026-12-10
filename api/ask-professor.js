@@ -37,6 +37,7 @@ Style rules:
 Topic: ${topic}
 Task: ${task}
 Reference Notes: ${notes}
+Language rule: If language is Telugu, write ALL spoken dialogue strictly in natural spoken Telugu script (??????) while keeping legal terms/section names clear. If language is Hindi, write ALL spoken dialogue strictly in natural spoken Hindi Devanagari script (??????) while keeping legal terms/section names clear. Keep speaker labels strictly as "HostA:" and "HostB:" in English.
 Formatting rules: Plain spoken text only. Never use asterisks (** or *), hashtags (#), or bullet symbols.`;
 
   const models = ["gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-3.0-flash-lite"];
