@@ -20,3 +20,16 @@ Push-LawStudyes-OTA.ps1.pre-lean.bak
 .ls_backups/
 .vercel
 .env*
+
+# Lightweight workspace & build ignores
+.venv/
+backups/
+audio_samples/
+android/app/build/
+android/build/
+android/.gradle/
+*.aab
+*.jks
+*.keystore
+
+.vercel/output/
