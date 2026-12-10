@@ -116,7 +116,22 @@
         b.textContent = shortLabels[i] || v.label;
         const on = i === voiceIdx;
         b.style.cssText = `padding:6px;border-radius:8px;font-size:11px;font-weight:600;cursor:pointer;border:1px solid ${on ? "#7B1E2B" : "#D6C3B3"};background:${on ? "#7B1E2B" : "#fff"};color:${on ? "#fff" : "#1F1B18"};`;
-        b.onclick = () => { voiceIdx = i; renderVoices(); setStatus("Selected voice: " + b.textContent); };
+        b.onclick = async () => {
+          voiceIdx = i;
+          renderVoices();
+          setStatus("Selected voice: " + b.textContent);
+          if (window.IndicLecturePlayer?.active) {
+            const v = voices[voiceIdx];
+            const prev = window.IndicLecturePlayer.lastOpts || {};
+            setStatus("Switching to " + b.textContent + "...");
+            const res = await window.IndicLecturePlayer.play({
+              topicId: prev.topicId || getCtx().tid,
+              lang: v.lang, voice: v.id, rate, loop: loopOn,
+              fallbackText: prev.fallbackText || getCtx().excerpt
+            });
+            setStatus("Playing " + b.textContent + " (" + res.engine + ")");
+          }
+        };
         vGrid.appendChild(b);
       });
     };
@@ -129,7 +144,7 @@
       syncMiniBar(ctx.topic);
       setStatus("Loading " + (shortLabels[voiceIdx] || v.label) + "...");
       const res = await window.IndicLecturePlayer.play({ topicId: ctx.tid, lang: v.lang, voice: v.id, rate, loop: loopOn, fallbackText: ctx.excerpt });
-      setStatus(res.engine === "indic-neural-mp3" ? "Playing Studio Neural MP3: " + (shortLabels[voiceIdx] || v.label) : "Playing Lecture (" + (shortLabels[voiceIdx] || v.label) + ")");
+      setStatus("Playing " + (shortLabels[voiceIdx] || v.label) + " (" + res.engine + ")");
     };
 
     box.querySelector("#lsV2Play").onclick = playCurrent;
