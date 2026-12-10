@@ -17,3 +17,5 @@ backups/
 android/
 .venv/
 .ls_legal_tr_cache.json
+
+audio_releases/

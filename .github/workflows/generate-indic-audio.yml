@@ -1,0 +1,50 @@
+name: Generate Indic Neural Audio Lectures
+
+on:
+  workflow_dispatch:
+    inputs:
+      lang:
+        description: 'Language (en, te, hi)'
+        required: true
+        default: 'en'
+      voice:
+        description: 'Voice (prof_female, prof_male)'
+        required: true
+        default: 'prof_female'
+      limit:
+        description: 'Number of topics to generate'
+        required: true
+        default: '50'
+
+permissions:
+  contents: write
+
+jobs:
+  build-audio:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install edge-tts
+        run: pip install edge-tts requests
+      - name: Generate Indian Neural lectures
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: python scripts/build_indic_lectures.py --lang "${{ inputs.lang }}" --voice "${{ inputs.voice }}" --limit "${{ inputs.limit }}"
+      - name: Upload MP3s to GitHub Release audio-v1
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release view audio-v1 || gh release create audio-v1 --title "Law Studyes AI Audio v1" --notes "Indian Neural Professor Lectures"
+          for f in audio_releases/*.mp3; do
+            [ -f "$f" ] && gh release upload audio-v1 "$f" --clobber
+          done
+      - name: Push updated audio-index.json
+        run: |
+          git config user.name "Law Studyes Audio Bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add www/audio-index.json
+          git diff --staged --quiet || git commit -m "Audio Index: ${{ inputs.lang }}/${{ inputs.voice }} (limit ${{ inputs.limit }})"
+          git push origin main
