@@ -33,21 +33,18 @@
       return true;
     }
 
-    // Locate the Audio Player modal card regardless of icons inside headings
-    const marker = Array.from(document.querySelectorAll("button,h2,h3,div,span"))
-      .find(el => /Import NotebookLM Audio|Law Studyes Audio Player/i.test(el.textContent || "") && (el.textContent || "").length < 80);
-    if (!marker) return false;
+    // Lowest common ancestor of modal title and Import NotebookLM Audio = exact Audio Player card
+    const a = Array.from(document.querySelectorAll("h1,h2,h3,h4,div,span"))
+      .find(el => /Law Studyes Audio Player/i.test(el.textContent || "") && (el.textContent || "").length < 60);
+    const b = Array.from(document.querySelectorAll("button,label,div,span"))
+      .find(el => /Import NotebookLM Audio/i.test(el.textContent || "") && (el.textContent || "").length < 60);
+    if (!a || !b) return false;
 
-    let card = marker.parentElement;
-    while (card && card !== document.body) {
-      const cls = String(card.className || "");
-      if (/rounded|bg-white|modal|shadow/i.test(cls) && card.querySelectorAll("button").length >= 5) break;
-      card = card.parentElement;
-    }
+    let card = a.parentElement;
+    while (card && card !== document.body && !card.contains(b)) card = card.parentElement;
     if (!card || card === document.body) return false;
 
-    // Keep only the top header row (with Close button) and hide every legacy section below it
-    const headerRow = card.firstElementChild;
+    const headerRow = Array.from(card.children).find(c => c.contains(a));
     Array.from(card.children).forEach(ch => {
       if (ch !== headerRow && ch.id !== "lsUnifiedStudioV2") ch.style.display = "none";
     });
@@ -230,4 +227,5 @@
     setTimeout(mountUnifiedStudio, 60);
     setTimeout(mountUnifiedStudio, 250);
   }, true);
+  window.addEventListener("DOMContentLoaded", () => setTimeout(mountUnifiedStudio, 300));
 })();
