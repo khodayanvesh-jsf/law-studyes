@@ -77,6 +77,21 @@
       const pct = Math.min(100, Math.round(((snap.chunkIdx + (snap.playing ? 0.5 : 0)) / snap.chunks.length) * 100));
       progBar.style.width = pct + "%";
     }
+    // Also live-update the floating bottom Audio Studio pill if present
+    const vLabel = VOICES[snap.voiceIdx]?.label || "Neural";
+    document.querySelectorAll("div,span,p").forEach(el => {
+      if (el.closest("#lsUnifiedStudioV2") || el.children.length > 0) return;
+      const t = (el.textContent || "").trim();
+      if (el.dataset.lsPillTitle || /^Select a Topic to Listen$/i.test(t)) {
+        el.dataset.lsPillTitle = "1";
+        if (snap.title) el.textContent = snap.title;
+      } else if (el.dataset.lsPillSub || /^AUDIO STUDIO\s*?\s*TAP TO OPEN$/i.test(t)) {
+        el.dataset.lsPillSub = "1";
+        el.textContent = snap.playing && !snap.paused
+          ? `PLAYING ? ${vLabel.toUpperCase()}`
+          : (snap.paused ? `PAUSED ? ${vLabel.toUpperCase()}` : `AUDIO STUDIO ? ${vLabel.toUpperCase()}`);
+      }
+    });
   }
 
   function splitIntoChunks(rawText, isPodcast = false) {
@@ -352,9 +367,7 @@
       emit();
       return playCurrentChunk(token);
     }
-    if (fallbackText) {
-      return play({ text: fallbackText, title: fallbackTitle, voiceIdx: st.voiceIdx });
-    }
+    // Idle state: keep voice selected without auto-starting playback
     st.statusText = `Voice set to ${VOICES[st.voiceIdx].label}.`;
     emit();
     return { ok: true, engine: "selected" };
