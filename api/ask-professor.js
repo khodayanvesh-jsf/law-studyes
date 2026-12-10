@@ -10,7 +10,7 @@ module.exports = async (req, res) => {
 
   const body = typeof req.body === "string" ? JSON.parse(req.body) : (req.body || {});
   const { topic = "LL.B. Law Topic", question = "", mode = "explain", lang = "en", excerpt = "", content = "" } = body;
-  const notes = String(excerpt || content || "").slice(0, 3200);
+  const notes = String(excerpt || content || "").slice(0, 6500);
   const langName = {
     en: "natural, warm conversational Indian English",
     te: "natural spoken Telugu blended smoothly with standard English legal terms",
@@ -38,6 +38,7 @@ Topic: ${topic}
 Task: ${task}
 Reference Notes: ${notes}
 Language rule: If language is Telugu, write ALL spoken dialogue strictly in natural spoken Telugu script (??????) while keeping legal terms/section names clear. If language is Hindi, write ALL spoken dialogue strictly in natural spoken Hindi Devanagari script (??????) while keeping legal terms/section names clear. Keep speaker labels strictly as "HostA:" and "HostB:" in English.
+Unit coverage rule: If the topic is a Complete Unit with multiple sub-units listed in Reference Notes, you MUST cover EVERY sub-unit sequentially in a cohesive masterclass without skipping any sub-unit.
 Formatting rules: Plain spoken text only. Never use asterisks (** or *), hashtags (#), or bullet symbols.`;
 
   const models = ["gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-3.0-flash-lite"];

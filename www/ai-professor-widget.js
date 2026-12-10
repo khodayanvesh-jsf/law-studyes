@@ -43,6 +43,24 @@
     return (main.innerText || "").replace(/\s+/g, " ").trim().slice(0, 6000);
   }
 
+  async function collectAllUnitSubUnits() {
+    const list = findTopicButtons();
+    if (list.length <= 1) return { count: 1, digest: getTopicExcerpt() };
+    const origIdx = getCurrentTopicIdx(list);
+    const perLimit = Math.max(320, Math.floor(5800 / list.length));
+    const sections = [];
+    for (let i = 0; i < list.length; i++) {
+      const btn = list[i];
+      const subTitle = (btn.textContent || "").replace(/\s+/g, " ").trim();
+      btn.click();
+      await new Promise(r => setTimeout(r, 75));
+      const body = getTopicExcerpt().slice(0, perLimit);
+      sections.push("[Sub-Unit " + (i + 1) + ": " + subTitle + "]\n" + body);
+    }
+    if (list[origIdx]) list[origIdx].click();
+    return { count: list.length, digest: sections.join("\n\n").slice(0, 6400) };
+  }
+
   function findTopicButtons() {
     const explicit = Array.from(document.querySelectorAll("[data-topic-id]")).filter(el => !el.closest("#lsUnifiedStudioV2"));
     if (explicit.length > 1) return explicit;
@@ -154,12 +172,12 @@
       return;
     }
     const items = [];
-    for (let i = startIdx; i < list.length; i++) {
+    for (let i = 0; i < list.length; i++) {
       const btn = list[i];
       const title = (btn.textContent || "").trim();
       items.push({
         title,
-        text: i === startIdx ? getTopicExcerpt() : title,
+        text: i === 0 && startIdx === 0 ? getTopicExcerpt() : title,
         onSelect: () => {
           btn.click();
           setTimeout(() => {
@@ -287,7 +305,8 @@
       const lang = (snap.voice && snap.voice.lang) || "en";
       const { subject, unit } = getSubjectAndUnit();
       const topic = getTopicTitle();
-      const title = selectedScope === "unit" ? (unit + " \u00B7 " + topic) : topic;
+      const subCount = findTopicButtons().length;
+      const title = selectedScope === "unit" ? (unit + " \u00B7 Complete Unit (" + (subCount || 1) + " Sub-Units)") : topic;
       const cacheId = (subject + "::" + unit + "::" + title + "::" + lang).toLowerCase().replace(/[^a-z0-9:]+/g, "-").slice(0, 120);
       return { cacheId, subject, unit, title, lang };
     }
@@ -417,13 +436,14 @@
     async function launchAiSession(mode, question = "") {
       const snap = window.IndicLecturePlayer.getState();
       const v = snap.voice;
-      const list = findTopicButtons();
-      const scopeTitle = selectedScope === "unit"
-        ? (selectedUnitLabel || "Complete Unit") + " (" + (list.length || 1) + " Topics) \u2014 " + getTopicTitle()
-        : getTopicTitle();
-      const unitOutline = selectedScope === "unit" && list.length
-        ? "Unit Topics: " + list.map(b => (b.textContent || "").trim()).join(" | ") + "\n\nCurrent Topic Notes: " : "";
-      const excerpt = (unitOutline + getTopicExcerpt()).slice(0, 3000);
+      let excerpt = getTopicExcerpt().slice(0, 3500);
+      let scopeTitle = getTopicTitle();
+      if (selectedScope === "unit") {
+        statusEl.textContent = "Collecting all sub-units in " + (selectedUnitLabel || "Unit") + "...";
+        const allSub = await collectAllUnitSubUnits();
+        scopeTitle = (selectedUnitLabel || "Unit 1") + " \u00B7 Complete Unit (" + allSub.count + " Sub-Units)";
+        excerpt = allSub.digest;
+      }
 
       const aiBox = box.querySelector("#lsV2AiBox");
       const aiTitle = box.querySelector("#lsV2AiTitle");
@@ -474,10 +494,12 @@
         }
       }
 
-      const list = findTopicButtons();
-      const unitOutline = selectedScope === "unit" && list.length
-        ? "Unit Topics: " + list.map(b => (b.textContent || "").trim()).join(" | ") + "\n\nNotes: " : "";
-      const excerpt = (unitOutline + getTopicExcerpt()).slice(0, 3200);
+      let excerpt = getTopicExcerpt().slice(0, 3500);
+      if (selectedScope === "unit") {
+        statusEl.textContent = "Step 1/2: Collecting all sub-units in " + unit + "...";
+        const allSub = await collectAllUnitSubUnits();
+        excerpt = allSub.digest;
+      }
       statusEl.textContent = "Step 1/2: Writing Notebook Deep-Dive script (" + lang.toUpperCase() + ")...";
 
       try {
