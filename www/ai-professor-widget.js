@@ -17,13 +17,14 @@
       return true;
     }
 
-    const anchor = Array.from(document.querySelectorAll("button,div,label,span"))
+    const modal = document.getElementById("audioPlayerModal") || document.querySelector("[role='dialog']");
+    const scope = modal || document.body;
+    const anchor = Array.from(scope.querySelectorAll("button,div,label,span"))
       .find(el => el.children.length === 0 && /Import NotebookLM Audio|Voice Engine/i.test(el.textContent || ""));
     if (!anchor) return false;
     const bodyHost = anchor.closest(".overflow-y-auto, .space-y-4, .space-y-3") || anchor.parentElement?.parentElement;
     if (!bodyHost) return false;
 
-    // Hide legacy cluttered controls inside the modal body (keeps modal header & Close button intact)
     Array.from(bodyHost.children).forEach(ch => {
       if (ch.id !== "lsUnifiedStudioV2") ch.style.display = "none";
     });
@@ -48,15 +49,12 @@
         </div>
         <span style="font-size:11px;padding:3px 8px;border-radius:999px;background:#7B1E2B;color:#fff;font-weight:600;white-space:nowrap;">EN • TE • HI</span>
       </div>
-
       <div id="lsV2Status" style="font-size:12px;padding:7px 10px;border-radius:8px;background:#fff;border:1px solid #E5D5C5;color:#5F554E;margin-bottom:10px;">Ready — pick a voice and tap Play Lecture or an AI Mode below.</div>
-
       <div style="display:grid;grid-template-columns:2fr 1fr 1fr;gap:6px;margin-bottom:8px;">
         <button type="button" id="lsV2Play" style="padding:9px;border-radius:10px;border:none;background:#7B1E2B;color:#fff;font-weight:700;font-size:13px;cursor:pointer;">Play Lecture</button>
         <button type="button" id="lsV2Pause" style="padding:9px;border-radius:10px;border:1px solid #D6C3B3;background:#fff;color:#1F1B18;font-weight:600;font-size:12px;cursor:pointer;">Pause</button>
         <button type="button" id="lsV2Stop" style="padding:9px;border-radius:10px;border:1px solid #D6C3B3;background:#fff;color:#1F1B18;font-weight:600;font-size:12px;cursor:pointer;">Stop</button>
       </div>
-
       <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:10px;">
         <button type="button" id="lsV2Loop" style="padding:5px 10px;border-radius:8px;border:1px solid #D6C3B3;background:#fff;font-size:11px;font-weight:600;cursor:pointer;">Loop: OFF</button>
         <button type="button" id="lsV2Speed" style="padding:5px 10px;border-radius:8px;border:1px solid #D6C3B3;background:#fff;font-size:11px;font-weight:600;cursor:pointer;">Speed: 1.0x</button>
@@ -65,10 +63,8 @@
           Import Audio <input id="lsV2File" type="file" accept="audio/*" style="display:none;" />
         </label>
       </div>
-
       <div style="font-size:11px;font-weight:700;color:#5F554E;margin-bottom:5px;">Indian Neural Voice (6 Voices)</div>
       <div id="lsV2Voices" style="display:grid;grid-template-columns:1fr 1fr;gap:5px;margin-bottom:10px;"></div>
-
       <div style="font-size:11px;font-weight:700;color:#5F554E;margin-bottom:5px;">AI Professor Modes (Gemini)</div>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:5px;margin-bottom:8px;">
         <button type="button" class="lsV2Mode" data-mode="explain" style="padding:7px;border-radius:8px;border:1px solid #D6C3B3;background:#fff;font-size:12px;font-weight:600;cursor:pointer;">Explain Simply</button>
@@ -76,12 +72,10 @@
         <button type="button" class="lsV2Mode" data-mode="cases" style="padding:7px;border-radius:8px;border:1px solid #D6C3B3;background:#fff;font-size:12px;font-weight:600;cursor:pointer;">Landmark Cases</button>
         <button type="button" class="lsV2Mode" data-mode="exam_tip" style="padding:7px;border-radius:8px;border:1px solid #D6C3B3;background:#fff;font-size:12px;font-weight:600;cursor:pointer;">Exam Tip</button>
       </div>
-
       <div style="display:flex;gap:6px;margin-bottom:8px;">
         <input id="lsV2Q" placeholder="Ask AI Professor any doubt..." style="flex:1;padding:8px;border-radius:8px;border:1px solid #D6C3B3;background:#fff;color:#1F1B18;font-size:12px;" />
         <button type="button" id="lsV2Ask" style="padding:8px 14px;border-radius:8px;border:none;background:#1F1B18;color:#fff;font-weight:700;font-size:12px;cursor:pointer;">Ask</button>
       </div>
-
       <div id="lsV2AnsWrap" style="display:none;background:#fff;border:1px solid #E5D5C5;border-radius:10px;padding:10px;">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
           <strong id="lsV2AnsTitle" style="font-size:12px;color:#7B1E2B;">AI Professor</strong>
@@ -128,7 +122,6 @@
         else { window.speechSynthesis.pause(); pauseBtn.textContent = "Resume"; setStatus("Paused."); }
       }
     };
-
     box.querySelector("#lsV2Stop").onclick = () => { window.IndicLecturePlayer?.stop(); pauseBtn.textContent = "Pause"; setStatus("Stopped."); };
 
     const loopBtn = box.querySelector("#lsV2Loop");
@@ -204,7 +197,8 @@
     return true;
   }
 
-  const obs = new MutationObserver(() => mountUnifiedStudio());
-  obs.observe(document.body, { childList: true, subtree: true });
-  mountUnifiedStudio();
+  document.addEventListener("click", () => {
+    setTimeout(mountUnifiedStudio, 60);
+    setTimeout(mountUnifiedStudio, 250);
+  }, true);
 })();
