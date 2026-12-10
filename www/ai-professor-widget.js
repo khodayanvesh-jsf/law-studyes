@@ -15,7 +15,7 @@
         <strong style="color:#7B1E2B;font-size:13px;">AI Professor Studio (Indian Neural Voices)</strong>
         <span style="font-size:11px;color:#5F554E;">EN • TE • HI</span>
       </div>
-      <select id="lsProfVoice" style="width:100%;padding:7px;border-radius:8px;margin-bottom:8px;background:#fff;color:#1F1B18;border:1px solid #D6C3B3;font-size:12px;"></select>
+      <label for="lsProfVoice" style="display:block;font-size:11px;font-weight:600;color:#5F554E;margin-bottom:4px;">Select Indian Neural Voice (6 Voices)</label><select id="lsProfVoice" style="display:block;width:100%;min-height:36px;padding:6px 8px;border-radius:8px;margin-bottom:8px;background:#fff;color:#1F1B18;border:1px solid #7B1E2B;font-size:13px;appearance:auto;"></select>
       <div style="display:flex;gap:6px;margin-bottom:8px;">
         <button type="button" id="lsProfPlay" style="flex:1;padding:7px;border-radius:8px;border:none;background:#7B1E2B;color:#fff;font-weight:600;font-size:12px;cursor:pointer;">Play AI Lecture</button>
         <button type="button" id="lsProfStop" style="padding:7px 12px;border-radius:8px;border:1px solid #D6C3B3;background:#fff;color:#1F1B18;font-size:12px;cursor:pointer;">Stop</button>
@@ -79,4 +79,18 @@
     const obs = new MutationObserver(() => { if (mountInsidePlayer()) obs.disconnect(); });
     obs.observe(document.body, { childList: true, subtree: true });
   }
+
+  function cleanStatusBar() {
+    document.querySelectorAll("div,span,p").forEach(el => {
+      if (el.children.length === 0 && /Device TTS/.test(el.textContent || "") && el.textContent.includes("?")) {
+        el.textContent = el.textContent
+          .replace(/\s*\?\s*Device TTS/g, " ? Device TTS")
+          .replace(/EN\s*\?\s*\?/g, "EN ? ?")
+          .replace(/TE\s*\?\s*\?/g, "TE ? ?")
+          .replace(/HI\s*\?/g, "HI ?");
+      }
+    });
+  }
+  setInterval(cleanStatusBar, 800);
+
 })();
