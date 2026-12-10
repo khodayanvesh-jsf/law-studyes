@@ -19,10 +19,24 @@
     const db = await openDB();
     return new Promise((resolve, reject) => {
       const tx = db.transaction(STORE, "readwrite");
-      tx.objectStore(STORE).put({ ...rec, updatedAt: Date.now() });
+      tx.objectStore(STORE).put({
+        subject: "General Law",
+        unit: "Unit 1",
+        resumeSec: 0,
+        completed: false,
+        bookmarks: [],
+        ...rec,
+        updatedAt: Date.now()
+      });
       tx.oncomplete = () => resolve(true);
       tx.onerror = () => reject(tx.error);
     });
+  }
+
+  async function updateProgress(id, patch) {
+    const cur = await getClass(id);
+    if (!cur) return false;
+    return saveClass({ ...cur, ...patch });
   }
 
   async function getClass(id) {
@@ -55,13 +69,12 @@
     });
   }
 
-  // Full-screen NotebookLM-style Dark Aurora Waveform Player
-  let auroraEl = null, auroraAudio = null, auroraUrl = null, animId = null;
+  let auroraEl = null, auroraAudio = null, auroraUrl = null, animId = null, lastSaveTs = 0;
 
   function fmtTime(sec) {
     if (!isFinite(sec) || sec < 0) return "0:00";
     const m = Math.floor(sec / 60), s = Math.floor(sec % 60);
-    return `${m}:${s < 10 ? "0" : ""}${s}`;
+    return m + ":" + (s < 10 ? "0" : "") + s;
   }
 
   function closeAuroraPlayer() {
@@ -71,13 +84,16 @@
     if (auroraEl) { auroraEl.remove(); auroraEl = null; }
   }
 
-  function openAuroraPlayer(rec) {
+  function openAuroraPlayer(rec, onUpdated) {
     closeAuroraPlayer();
     if (window.IndicLecturePlayer) window.IndicLecturePlayer.stop();
 
+    const bookmarks = Array.isArray(rec.bookmarks) ? [...rec.bookmarks] : [];
     auroraUrl = URL.createObjectURL(rec.audioBlob);
     auroraAudio = new Audio(auroraUrl);
     auroraAudio.preload = "auto";
+
+    const cleanSub = [rec.subject || "Law Studyes", rec.unit || "Unit 1", (rec.lang || "EN").toUpperCase()].join(" \u00B7 ");
 
     auroraEl = document.createElement("div");
     auroraEl.id = "lsAuroraPlayer";
@@ -86,21 +102,22 @@
       <div style="display:flex;align-items:center;justify-content:space-between;padding:16px 18px;border-bottom:1px solid rgba(255,255,255,0.08);">
         <button id="lsAuBack" style="background:none;border:none;color:#fff;font-size:20px;cursor:pointer;padding:4px 8px;">\u2190</button>
         <div style="flex:1;min-width:0;padding:0 10px;">
-          <div style="font-size:15px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${rec.title}</div>
-          <div style="font-size:11px;color:#9CA3AF;margin-top:2px;">Saved Offline on Device \u00B7 ${(rec.sizeBytes / 1048576).toFixed(2)} MB \u00B7 ${rec.engine || "Gemini Multi-Speaker"}</div>
+          <div id="lsAuTitle" style="font-size:15px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;"></div>
+          <div id="lsAuSub" style="font-size:11.5px;color:#9CA3AF;margin-top:2px;"></div>
         </div>
         <button id="lsAuScriptBtn" style="background:rgba(255,255,255,0.1);border:1px solid rgba(255,255,255,0.16);color:#fff;font-size:11.5px;font-weight:600;padding:6px 11px;border-radius:999px;cursor:pointer;">Notes</button>
       </div>
 
       <div style="flex:1;position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;overflow:hidden;">
         <canvas id="lsAuCanvas" style="width:100%;height:260px;display:block;"></canvas>
-        <div id="lsAuScriptBox" style="display:none;position:absolute;inset:14px;background:rgba(12,14,22,0.95);border:1px solid rgba(255,255,255,0.12);border-radius:14px;padding:16px;overflow-y:auto;font-size:13.5px;line-height:1.65;color:#E5E7EB;white-space:pre-wrap;"></div>
+        <div id="lsAuBmBar" style="display:flex;flex-wrap:wrap;gap:6px;justify-content:center;padding:0 16px;max-width:520px;"></div>
+        <div id="lsAuScriptBox" style="display:none;position:absolute;inset:14px;background:rgba(12,14,22,0.96);border:1px solid rgba(255,255,255,0.12);border-radius:14px;padding:16px;overflow-y:auto;font-size:13.5px;line-height:1.65;color:#E5E7EB;white-space:pre-wrap;"></div>
       </div>
 
       <div style="padding:14px 22px 28px;">
-        <div style="display:flex;justify-content:center;gap:28px;align-items:center;margin-bottom:18px;">
+        <div style="display:flex;justify-content:center;gap:14px;align-items:center;margin-bottom:18px;">
           <button id="lsAuSpeed" style="background:none;border:1px solid rgba(255,255,255,0.22);color:#fff;font-size:12.5px;font-weight:700;padding:5px 12px;border-radius:999px;cursor:pointer;">1X</button>
-          <span style="font-size:11.5px;color:#A5B4FC;font-weight:600;">OFFLINE CLASS \u2713</span>
+          <button id="lsAuBmBtn" style="background:rgba(129,140,248,0.18);border:1px solid rgba(129,140,248,0.45);color:#C7D2FE;font-size:11.5px;font-weight:600;padding:5px 12px;border-radius:999px;cursor:pointer;">+ Bookmark Point</button>
         </div>
 
         <div style="display:flex;align-items:center;gap:10px;margin-bottom:20px;">
@@ -118,6 +135,9 @@
     `;
     document.body.appendChild(auroraEl);
 
+    auroraEl.querySelector("#lsAuTitle").textContent = rec.title;
+    auroraEl.querySelector("#lsAuSub").textContent = cleanSub;
+
     const canvas = auroraEl.querySelector("#lsAuCanvas");
     const ctx = canvas.getContext("2d");
     const playBtn = auroraEl.querySelector("#lsAuPlay");
@@ -126,7 +146,20 @@
     const durEl = auroraEl.querySelector("#lsAuDur");
     const speedBtn = auroraEl.querySelector("#lsAuSpeed");
     const scriptBox = auroraEl.querySelector("#lsAuScriptBox");
+    const bmBar = auroraEl.querySelector("#lsAuBmBar");
     scriptBox.textContent = rec.script || "";
+
+    function renderBookmarks() {
+      bmBar.innerHTML = "";
+      bookmarks.forEach((sec) => {
+        const chip = document.createElement("button");
+        chip.textContent = "\u2605 " + fmtTime(sec);
+        chip.style.cssText = "background:rgba(99,102,241,0.22);border:1px solid rgba(165,180,252,0.4);color:#E0E7FF;font-size:11px;padding:3px 9px;border-radius:999px;cursor:pointer;";
+        chip.onclick = () => { if (auroraAudio) { auroraAudio.currentTime = sec; auroraAudio.play().catch(() => {}); } };
+        bmBar.appendChild(chip);
+      });
+    }
+    renderBookmarks();
 
     let phase = 0;
     function drawWave() {
@@ -162,14 +195,31 @@
     }
     drawWave();
 
-    auroraAudio.onloadedmetadata = () => { durEl.textContent = fmtTime(auroraAudio.duration); };
+    auroraAudio.onloadedmetadata = () => {
+      durEl.textContent = fmtTime(auroraAudio.duration);
+      if (rec.resumeSec && rec.resumeSec > 3 && rec.resumeSec < (auroraAudio.duration - 5)) {
+        auroraAudio.currentTime = rec.resumeSec;
+      }
+    };
     auroraAudio.ontimeupdate = () => {
       curEl.textContent = fmtTime(auroraAudio.currentTime);
       if (auroraAudio.duration) seekEl.value = String((auroraAudio.currentTime / auroraAudio.duration) * 100);
+      const now = Date.now();
+      if (now - lastSaveTs > 3500 && auroraAudio.duration) {
+        lastSaveTs = now;
+        const done = (auroraAudio.currentTime / auroraAudio.duration) >= 0.85;
+        updateProgress(rec.id, { resumeSec: Math.floor(auroraAudio.currentTime), completed: rec.completed || done }).catch(() => {});
+      }
     };
     auroraAudio.onplay = () => { playBtn.textContent = "\u23F8"; };
-    auroraAudio.onpause = () => { playBtn.textContent = "\u25B6"; };
-    auroraAudio.onended = () => { playBtn.textContent = "\u25B6"; };
+    auroraAudio.onpause = () => {
+      playBtn.textContent = "\u25B6";
+      if (auroraAudio) updateProgress(rec.id, { resumeSec: Math.floor(auroraAudio.currentTime) }).catch(() => {});
+    };
+    auroraAudio.onended = () => {
+      playBtn.textContent = "\u25B6";
+      updateProgress(rec.id, { resumeSec: 0, completed: true }).then(() => { if (onUpdated) onUpdated(); }).catch(() => {});
+    };
 
     playBtn.onclick = () => { if (auroraAudio.paused) auroraAudio.play(); else auroraAudio.pause(); };
     seekEl.oninput = () => { if (auroraAudio.duration) auroraAudio.currentTime = (Number(seekEl.value) / 100) * auroraAudio.duration; };
@@ -179,13 +229,25 @@
     let si = 0;
     speedBtn.onclick = () => { si = (si + 1) % spds.length; auroraAudio.playbackRate = spds[si]; speedBtn.textContent = spds[si] + "X"; };
     auroraEl.querySelector("#lsAuScriptBtn").onclick = () => { scriptBox.style.display = scriptBox.style.display === "none" ? "block" : "none"; };
-    auroraEl.querySelector("#lsAuBack").onclick = closeAuroraPlayer;
+    auroraEl.querySelector("#lsAuBmBtn").onclick = () => {
+      const sec = Math.floor(auroraAudio.currentTime || 0);
+      if (!bookmarks.includes(sec)) {
+        bookmarks.push(sec);
+        bookmarks.sort((a, b) => a - b);
+        renderBookmarks();
+        updateProgress(rec.id, { bookmarks }).catch(() => {});
+      }
+    };
+    auroraEl.querySelector("#lsAuBack").onclick = () => {
+      if (auroraAudio) updateProgress(rec.id, { resumeSec: Math.floor(auroraAudio.currentTime || 0) }).then(() => { if (onUpdated) onUpdated(); }).catch(() => {});
+      closeAuroraPlayer();
+    };
 
     if ("mediaSession" in navigator) {
       try {
-        navigator.mediaSession.metadata = new MediaMetadata({ title: rec.title, artist: "Law Studyes AI Classroom", album: "Offline LL.B. Audio" });
-        navigator.mediaSession.setActionHandler("play", () => auroraAudio?.play());
-        navigator.mediaSession.setActionHandler("pause", () => auroraAudio?.pause());
+        navigator.mediaSession.metadata = new MediaMetadata({ title: rec.title, artist: rec.subject || "Law Studyes", album: rec.unit || "LL.B. Audio Class" });
+        navigator.mediaSession.setActionHandler("play", () => auroraAudio && auroraAudio.play());
+        navigator.mediaSession.setActionHandler("pause", () => auroraAudio && auroraAudio.pause());
         navigator.mediaSession.setActionHandler("seekbackward", () => { if (auroraAudio) auroraAudio.currentTime = Math.max(0, auroraAudio.currentTime - 10); });
         navigator.mediaSession.setActionHandler("seekforward", () => { if (auroraAudio) auroraAudio.currentTime = Math.min(auroraAudio.duration || 9999, auroraAudio.currentTime + 10); });
       } catch {}
@@ -194,5 +256,5 @@
     auroraAudio.play().catch(() => {});
   }
 
-  window.LawStudyesOfflineVault = { saveClass, getClass, listClasses, deleteClass, openAuroraPlayer, closeAuroraPlayer };
+  window.LawStudyesOfflineVault = { saveClass, updateProgress, getClass, listClasses, deleteClass, openAuroraPlayer, closeAuroraPlayer };
 })();
