@@ -1,7 +1,7 @@
 window.IndicLecturePlayer = (() => {
   const CACHE_NAME = "lawstudyes-audio-v2";
   const audio = new Audio();
-  let index = null, sleepId = null, isPlaying = false, lastOpts = null;
+  let index = null, sleepId = null, isPlaying = false, lastOpts = null, ctrl = null;
 
   const VOICES = [
     { id: "prof_female", lang: "en", label: "Indian Female (Neerja - Clear)" },
@@ -51,41 +51,51 @@ window.IndicLecturePlayer = (() => {
     stop();
     lastOpts = { ...opts };
     isPlaying = true;
+    ctrl = new AbortController();
+    const myCtrl = ctrl;
     const { topicId, lang = "en", voice = "prof_female", rate = 1.0, loop = false, fallbackText = "" } = opts;
 
     const idx = await loadIndex();
     const url = idx?.[topicId]?.[lang]?.[voice];
     if (url) {
-      audio.src = await resolveCachedUrl(url);
-      audio.playbackRate = rate;
-      audio.loop = !!loop;
-      audio.onended = () => { if (!audio.loop) isPlaying = false; };
-      await audio.play();
-      return { engine: "indic-neural-mp3", url };
+      try {
+        audio.src = await resolveCachedUrl(url);
+        audio.playbackRate = rate;
+        audio.loop = !!loop;
+        audio.onended = () => { if (!audio.loop) isPlaying = false; };
+        await audio.play();
+        return { engine: "indic-neural-mp3", url };
+      } catch {}
     }
 
-    if (fallbackText) {
+    if (fallbackText && !myCtrl.signal.aborted) {
       try {
         const r = await fetch("https://law-studyes.vercel.app/api/tts", {
-          method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ lang, voice, text: fallbackText.slice(0, 1600) })
+          method: "POST", signal: myCtrl.signal,
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ lang, voice, text: fallbackText.slice(0, 700) })
         });
-        if (r.ok) {
+        if (r.ok && !myCtrl.signal.aborted) {
           const blob = await r.blob();
-          audio.src = URL.createObjectURL(blob);
-          audio.playbackRate = rate;
-          audio.loop = !!loop;
-          audio.onended = () => { if (!audio.loop) isPlaying = false; };
-          await audio.play();
-          return { engine: "live-neural-tts" };
+          if (!myCtrl.signal.aborted) {
+            audio.src = URL.createObjectURL(blob);
+            audio.playbackRate = rate;
+            audio.loop = !!loop;
+            audio.onended = () => { if (!audio.loop) isPlaying = false; };
+            await audio.play();
+            return { engine: "live-neural-tts" };
+          }
         }
-      } catch {}
-      speakFallback(fallbackText, lang, voice, rate);
+      } catch (e) {
+        if (e.name === "AbortError") return { engine: "aborted" };
+      }
+      if (!myCtrl.signal.aborted) speakFallback(fallbackText, lang, voice, rate);
     }
     return { engine: "device-fallback" };
   }
 
   function stop() {
+    if (ctrl) { try { ctrl.abort(); } catch {} ctrl = null; }
     isPlaying = false;
     audio.pause();
     audio.removeAttribute("src");

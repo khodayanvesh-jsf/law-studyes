@@ -129,7 +129,7 @@
               lang: v.lang, voice: v.id, rate, loop: loopOn,
               fallbackText: prev.fallbackText || getCtx().excerpt
             });
-            setStatus("Playing " + b.textContent + " (" + res.engine + ")");
+            if (res.engine !== "aborted") setStatus("Playing " + b.textContent + " (" + res.engine + ")");
           }
         };
         vGrid.appendChild(b);
@@ -231,8 +231,10 @@
     box.querySelector("#lsV2ReadAi").onclick = async () => {
       if (!lastAiText) return;
       const v = voices[voiceIdx] || voices[0];
-      await window.IndicLecturePlayer.play({ topicId: "__ai_live__", lang: v.lang, voice: v.id, rate, loop: false, fallbackText: lastAiText });
-      setStatus("Reading AI Professor response aloud (" + (shortLabels[voiceIdx] || v.label) + ")");
+      const lbl = shortLabels[voiceIdx] || v.label;
+      setStatus("Loading " + lbl + "...");
+      const res = await window.IndicLecturePlayer.play({ topicId: "__ai_live__", lang: v.lang, voice: v.id, rate, loop: false, fallbackText: lastAiText });
+      if (res.engine !== "aborted") setStatus("Reading AI response (" + lbl + ", " + res.engine + ")");
     };
     return true;
   }
