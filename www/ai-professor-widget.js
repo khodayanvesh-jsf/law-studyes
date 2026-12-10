@@ -1,27 +1,37 @@
 (() => {
-  let voiceIdx = 0, rate = 1.0, loopOn = false, sleepMins = 0, lastAiText = "";
+  let voiceIdx = 0, rate = 1.0, loopOn = false, sleepMins = 0, sleepTimer = null;
+  let lastAiText = "", activeText = "";
   const shortLabels = ["EN Female (Neerja)", "EN Male (Prabhat)", "TE Female (Shruti)", "TE Male (Mohan)", "HI Female (Swara)", "HI Male (Madhur)"];
 
   function getCtx() {
     const h = document.querySelector("h1")?.textContent?.trim() || document.title;
     const body = (document.querySelector("main") || document.body).innerText.slice(0, 1800);
-    const tid = h.replace(/^\d+\.\s*/, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60);
-    return { topic: h, tid, excerpt: body };
+    return { topic: h, excerpt: body };
   }
 
-  function syncMiniBar(titleText) {
-    document.querySelectorAll("div,span").forEach(el => {
-      if (el.children.length === 0 && /Ready to listen|Select a topic to listen/i.test(el.textContent || "")) {
-        el.textContent = titleText;
-      }
-    });
+  function findTopicButtons() {
+    const explicit = Array.from(document.querySelectorAll("[data-topic-id]")).filter(el => !el.closest("#lsUnifiedStudioV2"));
+    if (explicit.length > 1) return explicit;
+    return Array.from(document.querySelectorAll("button, a, li, [role='button']"))
+      .filter(el => {
+        if (el.closest("#lsUnifiedStudioV2")) return false;
+        const txt = (el.textContent || "").trim();
+        return /^\d+\.\s+\S/.test(txt) && txt.length > 6 && txt.length < 160 && el.offsetParent !== null;
+      });
   }
 
   function stepTopic(delta) {
-    const list = Array.from(document.querySelectorAll("[data-topic-id]"));
-    const curTitle = getCtx().topic;
-    const idx = list.findIndex(el => el.className.includes("7B1E2B") || el.textContent?.includes(curTitle));
-    if (idx >= 0 && list[idx + delta]) list[idx + delta].click();
+    const list = findTopicButtons();
+    if (!list.length) return false;
+    const curClean = getCtx().topic.replace(/^\d+\.\s*/, "").trim().toLowerCase();
+    let idx = list.findIndex(el => {
+      const t = (el.textContent || "").replace(/^\d+\.\s*/, "").trim().toLowerCase();
+      return t === curClean || (el.className || "").includes("7B1E2B");
+    });
+    if (idx < 0) idx = 0;
+    const nextIdx = (idx + delta + list.length) % list.length;
+    list[nextIdx].click();
+    return true;
   }
 
   function mountUnifiedStudio() {
@@ -32,7 +42,6 @@
       return true;
     }
 
-    // Lowest common ancestor of modal title and Import NotebookLM Audio = exact Audio Player card
     const a = Array.from(document.querySelectorAll("h1,h2,h3,h4,div,span"))
       .find(el => /Law Studyes Audio Player/i.test(el.textContent || "") && (el.textContent || "").length < 60);
     const b = Array.from(document.querySelectorAll("button,label,div,span"))
@@ -65,183 +74,189 @@
         <div id="lsV2Topic" style="font-size:14px;font-weight:700;color:#1F1B18;line-height:1.3;"></div>
         <span style="font-size:11px;padding:3px 8px;border-radius:999px;background:#7B1E2B;color:#fff;font-weight:600;white-space:nowrap;">Studio v2</span>
       </div>
-      <div id="lsV2Status" style="font-size:12px;padding:7px 10px;border-radius:8px;background:#fff;border:1px solid #E5D5C5;color:#5F554E;margin-bottom:10px;">Ready — tap Play or choose an AI Professor mode.</div>
-      <div style="display:grid;grid-template-columns:1fr 2fr 1fr 1fr 1fr;gap:5px;margin-bottom:8px;">
-        <button type="button" id="lsV2Prev" style="padding:9px 4px;border-radius:10px;border:1px solid #D6C3B3;background:#fff;font-weight:700;font-size:12px;cursor:pointer;">Prev</button>
-        <button type="button" id="lsV2Play" style="padding:9px;border-radius:10px;border:none;background:#7B1E2B;color:#fff;font-weight:700;font-size:13px;cursor:pointer;">Play</button>
-        <button type="button" id="lsV2Pause" style="padding:9px 4px;border-radius:10px;border:1px solid #D6C3B3;background:#fff;font-weight:600;font-size:12px;cursor:pointer;">Pause</button>
-        <button type="button" id="lsV2Stop" style="padding:9px 4px;border-radius:10px;border:1px solid #D6C3B3;background:#fff;font-weight:600;font-size:12px;cursor:pointer;">Stop</button>
-        <button type="button" id="lsV2Next" style="padding:9px 4px;border-radius:10px;border:1px solid #D6C3B3;background:#fff;font-weight:700;font-size:12px;cursor:pointer;">Next</button>
+      <div id="lsV2Status" style="font-size:12px;padding:7px 10px;border-radius:8px;background:#fff;border:1px solid #E5D5C5;color:#5F554E;margin-bottom:10px;">Ready ? tap Play or choose an AI Professor mode.</div>
+      <div style="font-size:11px;font-weight:700;color:#7B1E2B;margin-bottom:6px;">VOICE (SWITCHES IMMEDIATELY)</div>
+      <div id="lsV2Voices" style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:10px;"></div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;">
+        <button id="lsV2Prev" style="flex:1;padding:8px;border-radius:9px;border:1px solid #E5D5C5;background:#fff;font-weight:600;cursor:pointer;">Prev</button>
+        <button id="lsV2Play" style="flex:1.4;padding:8px;border-radius:9px;border:none;background:#7B1E2B;color:#fff;font-weight:700;cursor:pointer;">Play</button>
+        <button id="lsV2Pause" style="flex:1.2;padding:8px;border-radius:9px;border:1px solid #E5D5C5;background:#fff;font-weight:600;cursor:pointer;">Pause</button>
+        <button id="lsV2Stop" style="flex:1;padding:8px;border-radius:9px;border:1px solid #E5D5C5;background:#fff;font-weight:600;cursor:pointer;">Stop</button>
+        <button id="lsV2Next" style="flex:1;padding:8px;border-radius:9px;border:1px solid #E5D5C5;background:#fff;font-weight:600;cursor:pointer;">Next</button>
       </div>
-      <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:10px;">
-        <button type="button" id="lsV2Loop" style="padding:5px 10px;border-radius:8px;border:1px solid #D6C3B3;background:#fff;font-size:11px;font-weight:600;cursor:pointer;">Loop: OFF</button>
-        <button type="button" id="lsV2Speed" style="padding:5px 10px;border-radius:8px;border:1px solid #D6C3B3;background:#fff;font-size:11px;font-weight:600;cursor:pointer;">Speed: 1.0x</button>
-        <button type="button" id="lsV2Sleep" style="padding:5px 10px;border-radius:8px;border:1px solid #D6C3B3;background:#fff;font-size:11px;font-weight:600;cursor:pointer;">Sleep: OFF</button>
-        <label style="padding:5px 10px;border-radius:8px;border:1px solid #D6C3B3;background:#fff;font-size:11px;font-weight:600;cursor:pointer;margin-left:auto;">
-          Import Audio <input id="lsV2File" type="file" accept="audio/*" style="display:none;" />
-        </label>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px;">
+        <button id="lsV2Loop" style="flex:1;padding:6px;border-radius:8px;border:1px solid #E5D5C5;background:#fff;font-size:12px;cursor:pointer;">Loop: OFF</button>
+        <button id="lsV2Speed" style="flex:1;padding:6px;border-radius:8px;border:1px solid #E5D5C5;background:#fff;font-size:12px;cursor:pointer;">Speed: 1.0x</button>
+        <button id="lsV2Sleep" style="flex:1;padding:6px;border-radius:8px;border:1px solid #E5D5C5;background:#fff;font-size:12px;cursor:pointer;">Sleep: OFF</button>
       </div>
-      <div style="font-size:11px;font-weight:700;color:#5F554E;margin-bottom:5px;">Indian Neural Voice (EN • TE • HI)</div>
-      <div id="lsV2Voices" style="display:grid;grid-template-columns:1fr 1fr;gap:5px;margin-bottom:10px;"></div>
-      <div style="font-size:11px;font-weight:700;color:#5F554E;margin-bottom:5px;">AI Professor Modes (Gemini)</div>
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:5px;margin-bottom:8px;">
-        <button type="button" class="lsV2Mode" data-mode="explain" style="padding:7px;border-radius:8px;border:1px solid #D6C3B3;background:#fff;font-size:12px;font-weight:600;cursor:pointer;">Explain Simply</button>
-        <button type="button" class="lsV2Mode" data-mode="podcast" style="padding:7px;border-radius:8px;border:1px solid #D6C3B3;background:#fff;font-size:12px;font-weight:600;cursor:pointer;">2-Host Podcast</button>
-        <button type="button" class="lsV2Mode" data-mode="cases" style="padding:7px;border-radius:8px;border:1px solid #D6C3B3;background:#fff;font-size:12px;font-weight:600;cursor:pointer;">Landmark Cases</button>
-        <button type="button" class="lsV2Mode" data-mode="exam_tip" style="padding:7px;border-radius:8px;border:1px solid #D6C3B3;background:#fff;font-size:12px;font-weight:600;cursor:pointer;">Exam Tip</button>
+      <div style="font-size:11px;font-weight:700;color:#7B1E2B;margin-bottom:6px;">AI PROFESSOR (GEMINI)</div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:8px;">
+        <button data-ai="explain" style="padding:8px;border-radius:9px;border:1px solid #E5D5C5;background:#fff;font-size:12px;font-weight:600;cursor:pointer;">Explain Simply</button>
+        <button data-ai="podcast" style="padding:8px;border-radius:9px;border:1px solid #E5D5C5;background:#fff;font-size:12px;font-weight:600;cursor:pointer;">2-Host Podcast</button>
+        <button data-ai="cases" style="padding:8px;border-radius:9px;border:1px solid #E5D5C5;background:#fff;font-size:12px;font-weight:600;cursor:pointer;">Landmark Cases</button>
+        <button data-ai="exam_tip" style="padding:8px;border-radius:9px;border:1px solid #E5D5C5;background:#fff;font-size:12px;font-weight:600;cursor:pointer;">Exam Tip</button>
       </div>
       <div style="display:flex;gap:6px;margin-bottom:8px;">
-        <input id="lsV2Q" placeholder="Ask AI Professor any doubt..." style="flex:1;padding:8px;border-radius:8px;border:1px solid #D6C3B3;background:#fff;color:#1F1B18;font-size:12px;" />
-        <button type="button" id="lsV2Ask" style="padding:8px 14px;border-radius:8px;border:none;background:#1F1B18;color:#fff;font-weight:700;font-size:12px;cursor:pointer;">Ask</button>
+        <input id="lsV2AskInput" type="text" placeholder="Ask a legal doubt on this topic..." style="flex:1;padding:8px 10px;border-radius:9px;border:1px solid #E5D5C5;font-size:12px;background:#fff;" />
+        <button id="lsV2AskBtn" style="padding:8px 12px;border-radius:9px;border:none;background:#7B1E2B;color:#fff;font-size:12px;font-weight:700;cursor:pointer;">Ask</button>
       </div>
-      <div id="lsV2AnsWrap" style="display:none;background:#fff;border:1px solid #E5D5C5;border-radius:10px;padding:10px;">
+      <div id="lsV2AiBox" style="display:none;padding:10px;border-radius:10px;background:#fff;border:1px solid #E5D5C5;font-size:12.5px;line-height:1.5;margin-top:6px;">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
-          <strong id="lsV2AnsTitle" style="font-size:12px;color:#7B1E2B;">AI Professor</strong>
-          <button type="button" id="lsV2ReadAi" style="padding:4px 9px;border-radius:999px;border:none;background:#7B1E2B;color:#fff;font-size:11px;font-weight:600;cursor:pointer;">Read Aloud</button>
+          <strong id="lsV2AiTitle" style="color:#7B1E2B;">AI Professor</strong>
+          <button id="lsV2ReadAi" style="padding:4px 10px;border-radius:7px;border:none;background:#7B1E2B;color:#fff;font-size:11px;font-weight:600;cursor:pointer;">Read Aloud</button>
         </div>
-        <div id="lsV2Ans" style="font-size:12.5px;line-height:1.5;max-height:190px;overflow:auto;white-space:pre-wrap;color:#1F1B18;"></div>
+        <div id="lsV2AiBody" style="white-space:pre-wrap;max-height:180px;overflow-y:auto;"></div>
       </div>
     `;
     card.appendChild(box);
-    box.querySelector("#lsV2Topic").textContent = getCtx().topic;
 
     const statusEl = box.querySelector("#lsV2Status");
-    const setStatus = m => { statusEl.textContent = m; };
-    const vGrid = box.querySelector("#lsV2Voices");
-    const renderVoices = () => {
-      vGrid.innerHTML = "";
+    const topicEl = box.querySelector("#lsV2Topic");
+    const pauseBtn = box.querySelector("#lsV2Pause");
+    const voicesWrap = box.querySelector("#lsV2Voices");
+    topicEl.textContent = getCtx().topic;
+
+    function setStatus(msg) { statusEl.textContent = msg; }
+
+    function renderVoices() {
+      voicesWrap.innerHTML = "";
       voices.forEach((v, i) => {
-        const b = document.createElement("button");
-        b.type = "button";
-        b.textContent = shortLabels[i] || v.label;
-        const on = i === voiceIdx;
-        b.style.cssText = `padding:6px;border-radius:8px;font-size:11px;font-weight:600;cursor:pointer;border:1px solid ${on ? "#7B1E2B" : "#D6C3B3"};background:${on ? "#7B1E2B" : "#fff"};color:${on ? "#fff" : "#1F1B18"};`;
-        b.onclick = async () => {
+        const btn = document.createElement("button");
+        btn.textContent = shortLabels[i] || v.label;
+        const active = i === voiceIdx;
+        btn.style.cssText = `padding:7px 8px;border-radius:9px;font-size:12px;font-weight:${active ? "700" : "500"};cursor:pointer;border:1px solid ${active ? "#7B1E2B" : "#E5D5C5"};background:${active ? "#7B1E2B" : "#fff"};color:${active ? "#fff" : "#1F1B18"};`;
+        btn.onclick = () => {
           voiceIdx = i;
           renderVoices();
-          setStatus("Selected voice: " + b.textContent);
-          if (window.IndicLecturePlayer?.active) {
-            const v = voices[voiceIdx];
-            const prev = window.IndicLecturePlayer.lastOpts || {};
-            setStatus("Switching to " + b.textContent + "...");
-            const res = await window.IndicLecturePlayer.play({
-              topicId: prev.topicId || getCtx().tid,
-              lang: v.lang, voice: v.id, rate, loop: loopOn,
-              fallbackText: prev.fallbackText || getCtx().excerpt
-            });
-            if (res.engine !== "aborted") setStatus("Playing " + b.textContent + " (" + res.engine + ")");
-          }
+          const textToPlay = activeText || getCtx().excerpt;
+          playText(textToPlay, `Switching to ${shortLabels[i]}...`);
         };
-        vGrid.appendChild(b);
+        voicesWrap.appendChild(btn);
       });
-    };
+    }
     renderVoices();
 
-    const playCurrent = async () => {
+    async function playText(text, loadingMsg) {
       const v = voices[voiceIdx] || voices[0];
-      const ctx = getCtx();
-      box.querySelector("#lsV2Topic").textContent = ctx.topic;
-      syncMiniBar(ctx.topic);
-      setStatus("Loading " + (shortLabels[voiceIdx] || v.label) + "...");
-      const res = await window.IndicLecturePlayer.play({ topicId: ctx.tid, lang: v.lang, voice: v.id, rate, loop: loopOn, fallbackText: ctx.excerpt });
-      setStatus("Playing " + (shortLabels[voiceIdx] || v.label) + " (" + res.engine + ")");
-    };
+      activeText = text || getCtx().excerpt;
+      pauseBtn.textContent = "Pause";
+      setStatus(loadingMsg || `Loading ${shortLabels[voiceIdx]}...`);
+      const res = await window.IndicLecturePlayer.play({
+        lang: v.lang,
+        voice: v.id,
+        text: activeText
+      });
+      if (!res || res.engine === "aborted") return;
+      if (res.ok) setStatus(`Playing ${shortLabels[voiceIdx]} (${res.engine})`);
+      else setStatus(`Audio unavailable (${res.engine}).`);
+    }
 
-    box.querySelector("#lsV2Play").onclick = playCurrent;
-    box.querySelector("#lsV2Prev").onclick = () => { stepTopic(-1); setTimeout(playCurrent, 180); };
-    box.querySelector("#lsV2Next").onclick = () => { stepTopic(1); setTimeout(playCurrent, 180); };
-
-    const pauseBtn = box.querySelector("#lsV2Pause");
-    pauseBtn.onclick = () => {
-      const a = window.IndicLecturePlayer?.audio;
-      if (a && a.src && !a.paused) { a.pause(); pauseBtn.textContent = "Resume"; setStatus("Paused."); }
-      else if (a && a.src && a.paused) { a.play(); pauseBtn.textContent = "Pause"; setStatus("Resumed."); }
-      else if ("speechSynthesis" in window) {
-        if (window.speechSynthesis.paused) { window.speechSynthesis.resume(); pauseBtn.textContent = "Pause"; setStatus("Resumed."); }
-        else { window.speechSynthesis.pause(); pauseBtn.textContent = "Resume"; setStatus("Paused."); }
+    box.querySelector("#lsV2Play").onclick = () => playText(getCtx().excerpt);
+    box.querySelector("#lsV2Pause").onclick = () => {
+      const st = window.IndicLecturePlayer.getState();
+      if (st.playing && !st.paused) {
+        if (window.IndicLecturePlayer.pause()) {
+          pauseBtn.textContent = "Resume";
+          setStatus("Paused.");
+        }
+      } else if (st.paused) {
+        if (window.IndicLecturePlayer.resume()) {
+          pauseBtn.textContent = "Pause";
+          setStatus(`Playing ${shortLabels[voiceIdx]} (resumed)`);
+        }
+      } else {
+        playText(activeText || getCtx().excerpt);
       }
     };
-    box.querySelector("#lsV2Stop").onclick = () => { window.IndicLecturePlayer?.stop(); pauseBtn.textContent = "Pause"; setStatus("Stopped."); };
-
-    const loopBtn = box.querySelector("#lsV2Loop");
-    loopBtn.onclick = () => {
-      loopOn = !loopOn;
-      window.IndicLecturePlayer?.setLoop(loopOn);
-      loopBtn.textContent = "Loop: " + (loopOn ? "ON" : "OFF");
-      loopBtn.style.background = loopOn ? "#7B1E2B" : "#fff";
-      loopBtn.style.color = loopOn ? "#fff" : "#1F1B18";
-    };
-
-    const speeds = [0.85, 1.0, 1.25, 1.5];
-    const spdBtn = box.querySelector("#lsV2Speed");
-    spdBtn.onclick = () => {
-      rate = speeds[(speeds.indexOf(rate) + 1) % speeds.length];
-      window.IndicLecturePlayer?.setSpeed(rate);
-      spdBtn.textContent = "Speed: " + rate.toFixed(2).replace(/0$/, "") + "x";
-    };
-
-    const sleeps = [0, 15, 30];
-    const slpBtn = box.querySelector("#lsV2Sleep");
-    slpBtn.onclick = () => {
-      sleepMins = sleeps[(sleeps.indexOf(sleepMins) + 1) % sleeps.length];
-      window.IndicLecturePlayer?.setSleepTimer(sleepMins);
-      slpBtn.textContent = "Sleep: " + (sleepMins ? sleepMins + "m" : "OFF");
-    };
-
-    box.querySelector("#lsV2File").onchange = e => {
-      const file = e.target.files?.[0];
-      if (!file || !window.IndicLecturePlayer?.audio) return;
+    box.querySelector("#lsV2Stop").onclick = () => {
       window.IndicLecturePlayer.stop();
-      const a = window.IndicLecturePlayer.audio;
-      a.src = URL.createObjectURL(file);
-      a.playbackRate = rate;
-      a.loop = loopOn;
-      a.play();
-      syncMiniBar(file.name);
-      setStatus("Playing imported audio: " + file.name);
+      pauseBtn.textContent = "Pause";
+      setStatus("Stopped.");
+    };
+    box.querySelector("#lsV2Prev").onclick = () => {
+      const wasPlaying = window.IndicLecturePlayer.getState().playing;
+      if (!stepTopic(-1)) return setStatus("No previous topic found.");
+      setTimeout(() => {
+        topicEl.textContent = getCtx().topic;
+        activeText = getCtx().excerpt;
+        setStatus(`Topic: ${getCtx().topic}`);
+        if (wasPlaying) playText(activeText);
+      }, 250);
+    };
+    box.querySelector("#lsV2Next").onclick = () => {
+      const wasPlaying = window.IndicLecturePlayer.getState().playing;
+      if (!stepTopic(1)) return setStatus("No next topic found.");
+      setTimeout(() => {
+        topicEl.textContent = getCtx().topic;
+        activeText = getCtx().excerpt;
+        setStatus(`Topic: ${getCtx().topic}`);
+        if (wasPlaying) playText(activeText);
+      }, 250);
     };
 
-    const ansWrap = box.querySelector("#lsV2AnsWrap");
-    const ansTitle = box.querySelector("#lsV2AnsTitle");
-    const ansEl = box.querySelector("#lsV2Ans");
-    const runAi = async (mode, label, qText = "") => {
+    const speeds = [0.75, 1.0, 1.25, 1.5, 2.0];
+    box.querySelector("#lsV2Loop").onclick = (e) => {
+      loopOn = !loopOn;
+      window.IndicLecturePlayer.setLoop(loopOn);
+      e.target.textContent = `Loop: ${loopOn ? "ON" : "OFF"}`;
+    };
+    box.querySelector("#lsV2Speed").onclick = (e) => {
+      rate = speeds[(speeds.indexOf(rate) + 1) % speeds.length];
+      window.IndicLecturePlayer.setRate(rate);
+      e.target.textContent = `Speed: ${rate.toFixed(rate % 1 ? 2 : 1)}x`;
+    };
+    const sleeps = [0, 15, 30, 45, 60];
+    box.querySelector("#lsV2Sleep").onclick = (e) => {
+      if (sleepTimer) { clearTimeout(sleepTimer); sleepTimer = null; }
+      sleepMins = sleeps[(sleeps.indexOf(sleepMins) + 1) % sleeps.length];
+      e.target.textContent = `Sleep: ${sleepMins ? sleepMins + "m" : "OFF"}`;
+      if (sleepMins) {
+        sleepTimer = setTimeout(() => {
+          window.IndicLecturePlayer.stop();
+          pauseBtn.textContent = "Pause";
+          setStatus("Sleep timer ended ? stopped.");
+        }, sleepMins * 60000);
+      }
+    };
+
+    async function runAi(mode, question = "") {
       const v = voices[voiceIdx] || voices[0];
       const ctx = getCtx();
-      ansWrap.style.display = "block";
-      ansTitle.textContent = label + " (" + v.lang.toUpperCase() + ")";
-      ansEl.textContent = "Thinking...";
-      setStatus("AI Professor generating " + label + "...");
+      const aiBox = box.querySelector("#lsV2AiBox");
+      const aiTitle = box.querySelector("#lsV2AiTitle");
+      const aiBody = box.querySelector("#lsV2AiBody");
+      const titles = { explain: "Simple Explanation", podcast: "2-Host Podcast", cases: "Landmark Cases", exam_tip: "Exam Tip", custom: "AI Doubt Answer" };
+      aiBox.style.display = "block";
+      aiTitle.textContent = `${titles[mode] || "AI Professor"} (${v.lang.toUpperCase()})`;
+      aiBody.textContent = "Thinking...";
       try {
         const r = await fetch("https://law-studyes.vercel.app/api/ask-professor", {
-          method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ topic: ctx.topic, mode, question: qText, lang: v.lang, excerpt: ctx.excerpt })
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ mode, lang: v.lang, topic: ctx.topic, content: ctx.excerpt, question })
         });
         const d = await r.json();
-        lastAiText = d.answer || "";
-        ansEl.textContent = d.answer || d.error || "Could not load explanation.";
-        setStatus(d.answer ? "Ready — tap Read Aloud to listen." : "Error from AI Professor.");
-      } catch { ansEl.textContent = "Offline or network error."; setStatus("Network error."); }
+        lastAiText = d.answer || d.error || "No response.";
+        aiBody.textContent = lastAiText;
+      } catch (err) {
+        aiBody.textContent = "Network error contacting AI Professor.";
+      }
+    }
+
+    box.querySelectorAll("[data-ai]").forEach(btn => {
+      btn.onclick = () => runAi(btn.getAttribute("data-ai"));
+    });
+    box.querySelector("#lsV2AskBtn").onclick = () => {
+      const q = box.querySelector("#lsV2AskInput").value.trim();
+      if (q) runAi("custom", q);
+    };
+    box.querySelector("#lsV2ReadAi").onclick = () => {
+      if (lastAiText) playText(lastAiText, `Reading AI notes in ${shortLabels[voiceIdx]}...`);
     };
 
-    box.querySelectorAll(".lsV2Mode").forEach(b => { b.onclick = () => runAi(b.dataset.mode, b.textContent); });
-    box.querySelector("#lsV2Ask").onclick = () => {
-      const q = box.querySelector("#lsV2Q").value.trim();
-      runAi(q ? "custom" : "explain", q ? "AI Doubt Answer" : "Explain Simply", q);
-    };
-    box.querySelector("#lsV2ReadAi").onclick = async () => {
-      if (!lastAiText) return;
-      const v = voices[voiceIdx] || voices[0];
-      const lbl = shortLabels[voiceIdx] || v.label;
-      setStatus("Loading " + lbl + "...");
-      const res = await window.IndicLecturePlayer.play({ topicId: "__ai_live__", lang: v.lang, voice: v.id, rate, loop: false, fallbackText: lastAiText });
-      if (res.engine !== "aborted") setStatus("Reading AI response (" + lbl + ", " + res.engine + ")");
-    };
     return true;
   }
 
-  document.addEventListener("click", () => {
-    setTimeout(mountUnifiedStudio, 60);
-    setTimeout(mountUnifiedStudio, 250);
-  }, true);
+  new MutationObserver(() => mountUnifiedStudio()).observe(document.documentElement, { childList: true, subtree: true });
   window.addEventListener("DOMContentLoaded", () => setTimeout(mountUnifiedStudio, 300));
 })();
