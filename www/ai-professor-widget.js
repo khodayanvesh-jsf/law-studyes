@@ -373,7 +373,7 @@
       const topic = getTopicTitle();
       const subCount = findTopicButtons().length;
       const title = selectedScope === "unit" ? (unit + " \u00B7 Complete Unit (" + (subCount || 1) + " Sub-Units)") : topic;
-      const cacheId = (subject + "::" + unit + "::" + title + "::" + lang).toLowerCase().replace(/[^a-z0-9:]+/g, "-").slice(0, 120);
+      const cacheId = (subject + "::" + unit + "::" + title + "::" + lang + (lang === "en" ? "" : "::native")).toLowerCase().replace(/[^a-z0-9:]+/g, "-").slice(0, 120);
       return { cacheId, subject, unit, title, lang };
     }
 
