@@ -9,6 +9,16 @@ const VOICE_MAP = {
   "hi:prof_male":   "hi-IN-MadhurNeural"
 };
 
+function sanitizeForSsml(raw) {
+  return String(raw || "")
+    .replace(/&/g, " and ")
+    .replace(/[<>]/g, " ")
+    .replace(/[^\p{L}\p{N}\p{P}\p{Z}]/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 900);
+}
+
 module.exports = async (req, res) => {
   res.setHeader("Access-Control-Allow-Origin", "*");
   res.setHeader("Access-Control-Allow-Methods", "POST, GET, OPTIONS");
@@ -19,7 +29,7 @@ module.exports = async (req, res) => {
   const lang = body.lang || "en";
   const voiceKey = body.voice || "prof_female";
   const voiceName = VOICE_MAP[`${lang}:${voiceKey}`] || "en-IN-NeerjaNeural";
-  const text = String(body.text || "").replace(/\s+/g, " ").trim().slice(0, 1800);
+  const text = sanitizeForSsml(body.text);
   if (!text) return res.status(400).json({ error: "Missing text" });
 
   try {
