@@ -3,8 +3,11 @@
   let lastAiText = "", activeText = "";
   const shortLabels = ["EN Female (Neerja)", "EN Male (Prabhat)", "TE Female (Shruti)", "TE Male (Mohan)", "HI Female (Swara)", "HI Male (Madhur)"];
 
+  function getTopicTitle() {
+    return document.querySelector("h1")?.textContent?.trim() || document.title;
+  }
   function getCtx() {
-    const h = document.querySelector("h1")?.textContent?.trim() || document.title;
+    const h = getTopicTitle();
     const body = (document.querySelector("main") || document.body).innerText.slice(0, 1800);
     return { topic: h, excerpt: body };
   }
@@ -38,7 +41,8 @@
     const existing = document.getElementById("lsUnifiedStudioV2");
     if (existing) {
       const tEl = existing.querySelector("#lsV2Topic");
-      if (tEl) tEl.textContent = getCtx().topic;
+      const cur = getTopicTitle();
+      if (tEl && tEl.textContent !== cur) tEl.textContent = cur;
       return true;
     }
 
@@ -257,6 +261,11 @@
     return true;
   }
 
-  new MutationObserver(() => mountUnifiedStudio()).observe(document.documentElement, { childList: true, subtree: true });
+  let mountTimer = null;
+  function scheduleMount() {
+    if (mountTimer) return;
+    mountTimer = setTimeout(() => { mountTimer = null; mountUnifiedStudio(); }, 250);
+  }
+  new MutationObserver(scheduleMount).observe(document.body || document.documentElement, { childList: true, subtree: true });
   window.addEventListener("DOMContentLoaded", () => setTimeout(mountUnifiedStudio, 300));
 })();

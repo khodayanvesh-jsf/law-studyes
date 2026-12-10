@@ -6,54 +6,63 @@ const VOICE_MAP = {
   "te:prof_female": "te-IN-ShrutiNeural",
   "te:prof_male":   "te-IN-MohanNeural",
   "hi:prof_female": "hi-IN-SwaraNeural",
-  "hi:prof_male":   "hi-IN-MadhurNeural"
+  "hi:prof_male":   "hi-IN-MadhurNeural",
 };
 
-function sanitizeForSsml(raw) {
+function cleanText(raw) {
   return String(raw || "")
-    .replace(/&/g, " and ")
-    .replace(/\+/g, " plus ")
-    .replace(/=/g, " equals ")
-    .replace(/[<>"'`\\/{}\[\]|~^]/g, " ")
-    .replace(/[^\p{L}\p{N}.,!?;:()\-\s]/gu, " ")
+    .replace(/[*_`#~<>|&"'\\]/g, " ")
     .replace(/\s+/g, " ")
     .trim()
-    .slice(0, 700);
+    .slice(0, 450);
 }
 
-async function synthesizeOnce(voiceName, text) {
-  const tts = new MsEdgeTTS();
-  await tts.setMetadata(voiceName, OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3);
-  const out = tts.toStream(text);
-  const stream = out.audioStream || out;
-  const chunks = [];
-  for await (const chunk of stream) chunks.push(Buffer.from(chunk));
-  return Buffer.concat(chunks);
+function synthWithTimeout(voiceName, text, ms = 5500) {
+  return Promise.race([
+    (async () => {
+      const tts = new MsEdgeTTS();
+      await tts.setMetadata(voiceName, OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3);
+      const { audioStream } = tts.toStream(text);
+      const chunks = [];
+      await new Promise((resolve, reject) => {
+        audioStream.on("data", c => chunks.push(c));
+        audioStream.on("end", resolve);
+        audioStream.on("error", reject);
+      });
+      const buf = Buffer.concat(chunks);
+      if (buf.length < 400) throw new Error("Empty audio buffer");
+      return buf;
+    })(),
+    new Promise((_, rej) => setTimeout(() => rej(new Error("TTS synthesis timeout")), ms))
+  ]);
 }
 
 module.exports = async (req, res) => {
   res.setHeader("Access-Control-Allow-Origin", "*");
-  res.setHeader("Access-Control-Allow-Methods", "POST, GET, OPTIONS");
+  res.setHeader("Access-Control-Allow-Methods", "POST, OPTIONS");
   res.setHeader("Access-Control-Allow-Headers", "Content-Type");
   if (req.method === "OPTIONS") return res.status(200).end();
+  if (req.method !== "POST") return res.status(405).json({ error: "Method not allowed" });
 
-  const body = req.method === "POST" ? (req.body || {}) : (req.query || {});
-  const lang = body.lang || "en";
-  const voiceKey = body.voice || "prof_female";
-  const voiceName = VOICE_MAP[`${lang}:${voiceKey}`] || "en-IN-NeerjaNeural";
-  const text = sanitizeForSsml(body.text);
-  if (!text) return res.status(400).json({ error: "Missing text" });
+  try {
+    const body = typeof req.body === "string" ? JSON.parse(req.body) : (req.body || {});
+    const lang = (body.lang || "en").toLowerCase();
+    const voice = body.voice || "prof_female";
+    const text = cleanText(body.text);
+    if (!text) return res.status(400).json({ error: "Missing text" });
 
-  let lastErr = "";
-  for (let attempt = 0; attempt < 2; attempt++) {
+    const voiceName = VOICE_MAP[`${lang}:${voice}`] || "en-IN-NeerjaNeural";
+    let buf;
     try {
-      const buf = await synthesizeOnce(voiceName, text);
-      if (buf.length > 500) {
-        res.setHeader("Content-Type", "audio/mpeg");
-        res.setHeader("Cache-Control", "public, max-age=86400");
-        return res.status(200).send(buf);
-      }
-    } catch (e) { lastErr = String(e); }
+      buf = await synthWithTimeout(voiceName, text, 5500);
+    } catch {
+      buf = await synthWithTimeout(voiceName, text.slice(0, 260), 4500);
+    }
+
+    res.setHeader("Content-Type", "audio/mpeg");
+    res.setHeader("Cache-Control", "public, max-age=86400");
+    return res.status(200).send(buf);
+  } catch (err) {
+    return res.status(504).json({ error: String(err.message || err) });
   }
-  return res.status(502).json({ error: lastErr || "TTS failed" });
 };
