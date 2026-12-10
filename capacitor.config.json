@@ -10,7 +10,7 @@
     "CapacitorUpdater": {
       "autoUpdate": false,
       "appReadyTimeout": 30000,
-      "responseTimeout": 30,
+      "responseTimeout": 120,
       "resetWhenUpdate": true,
       "autoDeleteFailed": true,
       "autoDeletePrevious": true
