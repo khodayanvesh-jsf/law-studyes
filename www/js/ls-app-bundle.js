@@ -2158,7 +2158,15 @@ try {
   }
 
   async function saveWithFolderPrompt(content, fileName, mimeType, ext, desc) {
-    if (typeof window.showSaveFilePicker === "function") {
+    var isCap = !!(window.Capacitor && typeof window.Capacitor.isNativePlatform === "function" && window.Capacitor.isNativePlatform());
+    if (isCap && window.LSNativeTtsService && typeof window.LSNativeTtsService.savePdfA4 === "function" && (mimeType === "text/html" || ext === "html")) {
+      try {
+        window.LSNativeTtsService.savePdfA4(String(fileName || "LawStudyes").replace(/\.html?$/i, ""), content);
+        showSaveStatus("Saving A4 PDF to Downloads/LawStudyes/...");
+        return true;
+      } catch (e) {}
+    }
+    if (!isCap && typeof window.showSaveFilePicker === "function") {
       try {
         var opts = { suggestedName: fileName };
         if (ext && mimeType) {
@@ -2318,6 +2326,18 @@ try {
 
   function printPdf(html, fname) {
     var isCap = !!(window.Capacitor && typeof window.Capacitor.isNativePlatform === "function" && window.Capacitor.isNativePlatform());
+    if (isCap && window.LSNativeTtsService) {
+      if (typeof window.LSNativeTtsService.printHtmlA4 === "function") {
+        window.LSNativeTtsService.printHtmlA4(fname || "LawStudyes-A4", html);
+        showSaveStatus("Opening Android Print / Save as PDF...");
+        return;
+      }
+      if (typeof window.LSNativeTtsService.savePdfA4 === "function") {
+        window.LSNativeTtsService.savePdfA4(fname || "LawStudyes-A4", html);
+        showSaveStatus("Saving A4 PDF to Downloads/LawStudyes/...");
+        return;
+      }
+    }
     if (isCap) { saveWithFolderPrompt(html, fname + ".html", "text/html", "html", "Printable Hard-Copy Study Sheet"); return; }
     var prev = document.title;
     try {
