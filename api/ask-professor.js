@@ -8,23 +8,25 @@ module.exports = async (req, res) => {
   const key = (process.env.GEMINI_API_KEY || "").trim();
   if (!key) return res.status(500).json({ error: "GEMINI_API_KEY not set in Vercel Env Vars" });
 
-  const { topic = "LL.B. Law Topic", question = "", mode = "explain", lang = "en", excerpt = "" } = req.body || {};
-  const langName = { en: "Indian English", te: "Telugu", hi: "Hindi" }[lang] || "Indian English";
+  const body = typeof req.body === "string" ? JSON.parse(req.body) : (req.body || {});
+  const { topic = "LL.B. Law Topic", question = "", mode = "explain", lang = "en", excerpt = "", content = "" } = body;
+  const notes = String(excerpt || content || "").slice(0, 3000);
+  const langName = { en: "Indian English", te: "natural Telugu (clear spoken style with English legal terms)", hi: "natural Hindi (clear spoken style with English legal terms)" }[lang] || "Indian English";
 
   const modeInstructions = {
-    explain: "Give: 1) Simple concept explanation, 2) 1 landmark case or section, 3) 1-line exam memory tip. Under 160 words.",
-    podcast: "Write a lively 6-line NotebookLM-style study dialogue between Professor and Student explaining this topic simply with 1 landmark case. Format each line as 'Professor: ...' or 'Student: ...'. Under 190 words.",
-    cases: "List the top 2-3 landmark cases and key statutory sections for this topic with 1-line exam takeaways each. Under 160 words.",
-    exam_tip: "Give a rapid 60-second exam revision checklist, key keywords to underline, and 1 easy memory hook. Under 140 words.",
-    custom: `Answer this student doubt directly and clearly with section/case citation: ${question}. Under 160 words.`
+    explain: "Deliver a structured, authoritative Indian LL.B. Professor classroom lecture (320-400 words) with these spoken sections: 1. Introduction and Core Legal Principle, 2. Relevant Statutory Provision / Bare Act, 3. Essential Legal Ingredients, 4. Two Landmark Indian or Common Law Cases with brief facts and ratio, 5. LL.B. Exam Writing Tip and Memory Hook. Speak naturally as if lecturing law students.",
+    podcast: "Write an engaging 10-turn NotebookLM-style legal study podcast (320-380 words) between Professor and Student breaking down this topic deeply with real-life Indian examples and 2 landmark cases. Format EVERY line strictly as 'Professor: ...' or 'Student: ...' on its own line.",
+    cases: "Present the top 3-4 landmark cases and key statutory sections for this topic (240-320 words). For each case give: Case Name, Brief Facts, Legal Principle Held, and Exam Application.",
+    exam_tip: "Give a high-scoring LL.B. exam strategy (220-280 words): exact answer structure (Intro, Essentials, Cases, Conclusion), key statutory phrases to underline, common mistakes students make, and 1 strong memory acronym.",
+    custom: `Answer this LL.B. student doubt thoroughly like a senior Law Professor (200-280 words) with exact section/article numbers, 1-2 relevant cases, and a clear takeaway: ${question}`
   };
 
   const task = modeInstructions[mode] || modeInstructions.custom;
-  const prompt = `You are a friendly Indian LL.B. Law Professor teaching in ${langName}.
+  const prompt = `You are a senior, articulate Indian LL.B. Law Professor teaching in ${langName}.
 Topic: ${topic}
 Task: ${task}
-Notes excerpt: ${String(excerpt).slice(0, 1800)}
-Important: Output clean plain text only. Never use markdown asterisks (** or *) or hashtags (#).`;
+Reference Notes: ${notes}
+Formatting rules: Output clean spoken plain text only. Never use markdown asterisks (** or *), hashtags (#), or bullet symbols.`;
 
   const models = ["gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-3.0-flash-lite"];
   let lastErr = "No response from Gemini";
@@ -38,7 +40,7 @@ Important: Output clean plain text only. Never use markdown asterisks (** or *) 
       const data = await r.json();
       const raw = data?.candidates?.[0]?.content?.parts?.[0]?.text;
       if (raw) {
-        const clean = raw.replace(/\*\*/g, "").replace(/^\s*#+\s*/gm, "").trim();
+        const clean = raw.replace(/\*\*/g, "").replace(/\*/g, "").replace(/^\s*#+\s*/gm, "").trim();
         return res.status(200).json({ answer: clean, model, mode });
       }
       lastErr = data?.error?.message || "Empty response";
