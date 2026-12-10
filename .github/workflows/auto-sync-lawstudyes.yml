@@ -24,22 +24,36 @@ jobs:
       - name: Install scraper dependencies
         run: pip install requests beautifulsoup4
 
-      - name: Record previous DB hash
+      - name: Record previous payload hash
         id: prev
         run: |
-          if [ -f www/nyayasaral_db.json ]; then
-            echo "hash=$(sha256sum www/nyayasaral_db.json | awk '{print $1}')" >> "$GITHUB_OUTPUT"
-          else
-            echo "hash=none" >> "$GITHUB_OUTPUT"
-          fi
+          H1=$( [ -f www/nyayasaral_db.json ] && sha256sum www/nyayasaral_db.json | awk '{print $1}' || echo none )
+          H2=$( [ -f www/nyayasaral_extras.json ] && sha256sum www/nyayasaral_extras.json | awk '{print $1}' || echo none )
+          echo "hash=${H1}_${H2}" >> "$GITHUB_OUTPUT"
 
-      - name: Run 12-thread source scraper
+      - name: Run source website notes scraper
         run: python scrape_nyayasaral.py
 
-      - name: Check if source website has new or updated content
+      - name: Run source website features scraper (MCQs, Case Laws, Q&A, Papers, Maxims, Glossary)
+        run: |
+          if [ -f scripts/scrape_nyayasaral_features.py ]; then
+            python -u scripts/scrape_nyayasaral_features.py
+          else
+            echo "scripts/scrape_nyayasaral_features.py not added yet — skipping."
+          fi
+
+      - name: Translate newly synced topics (EN -> TE & HI)
+        run: |
+          if [ -f scripts/convert_en_to_te_hi.py ]; then
+            python -u scripts/convert_en_to_te_hi.py www/nyayasaral_db.json 0 6
+          fi
+
+      - name: Check if source website data changed
         id: diff
         run: |
-          NEW_HASH=$(sha256sum www/nyayasaral_db.json | awk '{print $1}')
+          H1=$( [ -f www/nyayasaral_db.json ] && sha256sum www/nyayasaral_db.json | awk '{print $1}' || echo none )
+          H2=$( [ -f www/nyayasaral_extras.json ] && sha256sum www/nyayasaral_extras.json | awk '{print $1}' || echo none )
+          NEW_HASH="${H1}_${H2}"
           echo "Previous: ${{ steps.prev.outputs.hash }}"
           echo "Current:  $NEW_HASH"
           if [ "$NEW_HASH" != "${{ steps.prev.outputs.hash }}" ]; then
@@ -47,8 +61,6 @@ jobs:
           else
             echo "changed=false" >> "$GITHUB_OUTPUT"
           fi
-      - name: Auto-generate Telugu and Hindi notes for newly synced topics
-        run: python -u scripts/generate_te_hi_db.py www/nyayasaral_db.json 0 8
 
       - name: Rebuild forward-slash OTA bundle & manifests if changed
         if: steps.diff.outputs.changed == 'true'
@@ -63,10 +75,13 @@ jobs:
           exclude = {"ota-bundle.zip", "ota-version.json", "ota-manifest.json", "LawStudyes-Offline.apk"}
           with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as zf:
               for p in sorted(www.rglob("*")):
-                  if p.is_file() and p.name not in exclude:
+                  if p.is_file() and p.name not in exclude and not p.name.endswith(".bak"):
                       zf.write(p, p.relative_to(www).as_posix())
 
-          ver = datetime.now(timezone.utc).strftime("%Y.%m.%d.%H%M")
+          ver_file = www / "ota-version.json"
+          cur = json.loads(ver_file.read_text(encoding="utf-8")).get("version", "3.2.0") if ver_file.exists() else "3.2.0"
+          parts = cur.split(".")
+          ver = f"{parts[0]}.{parts[1]}.{int(parts[2]) + 1}" if (len(parts) == 3 and all(x.isdigit() for x in parts)) else datetime.now(timezone.utc).strftime("%Y.%m.%d.%H%M")
           now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
           sha = hashlib.sha256(zip_path.read_bytes()).hexdigest().lower()
           size_b = zip_path.stat().st_size
@@ -81,14 +96,14 @@ jobs:
           }, indent=2), encoding="utf-8")
           print(f"Built automated OTA v{ver} ({size_b} bytes, sha256={sha[:16]})")
           PY
-      - name: Auto-generate Telugu and Hindi notes for newly synced topics
-        run: python -u scripts/generate_te_hi_db.py www/nyayasaral_db.json 0 8
 
       - name: Commit & push updated OTA bundle to main (triggers Vercel CDN)
         if: steps.diff.outputs.changed == 'true'
         run: |
           git config user.name "Law Studyes Auto-Sync Bot"
           git config user.email "actions@users.noreply.github.com"
-          git add www/nyayasaral_db.json www/db-version.json www/ota-bundle.zip www/ota-version.json www/ota-manifest.json
-          git commit -m "Auto-Sync OTA: Updated source notes & diagrams ($(date -u +'%Y-%m-%d %H:%M UTC'))"
+          git add www/nyayasaral_db.json www/ota-bundle.zip www/ota-version.json www/ota-manifest.json
+          [ -f www/db-version.json ] && git add www/db-version.json || true
+          [ -f www/nyayasaral_extras.json ] && git add www/nyayasaral_extras.json || true
+          git diff --staged --quiet || git commit -m "Auto-Sync OTA: Website notes & study features ($(date -u +'%Y-%m-%d %H:%M UTC'))"
           git push origin main
