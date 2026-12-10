@@ -50,7 +50,7 @@
   panel.querySelector("#lsProfPlay").onclick = async () => {
     const v = window.IndicLecturePlayer.VOICES[Number(sel.value) || 0];
     const ctx = getContext();
-    await window.IndicLecturePlayer.play({ topicId: ctx.tid, lang: v.lang, voice: v.id, fallbackText: ctx.excerpt });
+    const ansBox = panel.querySelector("#lsProfAns"); ansBox.textContent = "Loading " + v.label + "..."; const res = await window.IndicLecturePlayer.play({ topicId: ctx.tid, lang: v.lang, voice: v.id, fallbackText: ctx.excerpt }); ansBox.textContent = res.engine === "indic-neural-mp3" ? "Playing AI Neural Lecture: " + v.label : "Playing fallback voice (" + v.label + ")";
   };
 
   panel.querySelector("#lsProfAsk").onclick = async () => {

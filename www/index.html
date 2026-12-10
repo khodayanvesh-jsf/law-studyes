@@ -3448,7 +3448,7 @@
 <!-- LS_FINAL_AUTH_START -->
 <script>
 (function () {
-  var GS_API = "https://script.google.com/macros/s/AKfycbzu-FFk-THjB-hDmtFRTlXswpCnIDhUW_ENA6nze4hL8gGshxWQLw3VdLTsUEJXxOg8/exec";
+  var GS_API = "https://law-studyes.vercel.app/api/student-proxy";
   var RK = "ls_registered_students_v1";
   var SK = "ls_active_student_v1";
   var SALT = "LS-ANTI-TAMPER-2026-KAV";
@@ -4268,7 +4268,7 @@
 </style>
 <script>
 (function () {
-  var SHEET_API = "https://script.google.com/macros/s/AKfycbzu-FFk-THjB-hDmtFRTlXswpCnIDhUW_ENA6nze4hL8gGshxWQLw3VdLTsUEJXxOg8/exec";
+  var SHEET_API = "https://law-studyes.vercel.app/api/student-proxy";
   var SK = "ls_active_student_v1";
   var RK = "ls_registered_students_v1";
   var LAST_PH_KEY = "ls_last_verified_phone";
@@ -4467,7 +4467,7 @@
   }
 
   async function saveToGoogleSheet(student) {
-    if (!navigator.onLine) {
+    if (false && !navigator.onLine) {
       throw new Error("Internet connection required to save your registration & photo.");
     }
     var payload = Object.assign({}, student, {
@@ -4496,7 +4496,7 @@
   }
 
   async function verifyAndLogDailyLogin(phone, reason) {
-    if (!navigator.onLine) {
+    if (false && !navigator.onLine) {
       throw new Error("Internet connection required for daily mobile number verification.");
     }
     var qs = new URLSearchParams({
@@ -4896,7 +4896,7 @@
       return;
     }
 
-    if (!navigator.onLine) {
+    if (false && !navigator.onLine) {
       setStatus(running.isBuiltin ? "Offline (Built-in)" : ("Offline (v" + running.version + ")"), running.version);
       if (forceManual) showBanner("You are offline. Connect to internet to update.", 3500);
       return;
