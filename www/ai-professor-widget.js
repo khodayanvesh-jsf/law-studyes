@@ -1,110 +1,210 @@
 (() => {
-  let activeVoiceIdx = 0;
-  function mountInsidePlayer() {
-    if (document.getElementById("lsAiProfEmbedded")) return true;
+  let voiceIdx = 0, rate = 1.0, loopOn = false, sleepMins = 0, lastAiText = "";
+  const shortLabels = ["EN Female (Neerja)", "EN Male (Prabhat)", "TE Female (Shruti)", "TE Male (Mohan)", "HI Female (Swara)", "HI Male (Madhur)"];
+
+  function getCtx() {
+    const h = document.querySelector("h1")?.textContent?.trim() || document.title;
+    const body = (document.querySelector("main") || document.body).innerText.slice(0, 1800);
+    const tid = h.replace(/^\d+\.\s*/, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60);
+    return { topic: h, tid, excerpt: body };
+  }
+
+  function mountUnifiedStudio() {
+    const existing = document.getElementById("lsUnifiedStudioV2");
+    if (existing) {
+      const tEl = existing.querySelector("#lsV2Topic");
+      if (tEl) tEl.textContent = getCtx().topic;
+      return true;
+    }
+
     const anchor = Array.from(document.querySelectorAll("button,div,label,span"))
       .find(el => el.children.length === 0 && /Import NotebookLM Audio|Voice Engine/i.test(el.textContent || ""));
     if (!anchor) return false;
-    const host = anchor.closest(".overflow-y-auto, .space-y-4, .space-y-3, [role='dialog'] > div") || anchor.parentElement?.parentElement;
-    if (!host) return false;
+    const bodyHost = anchor.closest(".overflow-y-auto, .space-y-4, .space-y-3") || anchor.parentElement?.parentElement;
+    if (!bodyHost) return false;
 
-    const voices = window.IndicLecturePlayer?.VOICES || [];
-    const shortLabels = ["EN Female (Neerja)", "EN Male (Prabhat)", "TE Female (Shruti)", "TE Male (Mohan)", "HI Female (Swara)", "HI Male (Madhur)"];
+    // Hide legacy cluttered controls inside the modal body (keeps modal header & Close button intact)
+    Array.from(bodyHost.children).forEach(ch => {
+      if (ch.id !== "lsUnifiedStudioV2") ch.style.display = "none";
+    });
+
+    const voices = window.IndicLecturePlayer?.VOICES || [
+      { id: "prof_female", lang: "en", label: "Indian Female (Neerja)" },
+      { id: "prof_male",   lang: "en", label: "Indian Male (Prabhat)" },
+      { id: "prof_female", lang: "te", label: "Telugu Female (Shruti)" },
+      { id: "prof_male",   lang: "te", label: "Telugu Male (Mohan)" },
+      { id: "prof_female", lang: "hi", label: "Hindi Female (Swara)" },
+      { id: "prof_male",   lang: "hi", label: "Hindi Male (Madhur)" }
+    ];
 
     const box = document.createElement("div");
-    box.id = "lsAiProfEmbedded";
-    box.style.cssText = "margin-top:12px;padding:12px;border-radius:12px;background:#FBF7F2;border:1px solid #E5D5C5;color:#1F1B18;font-family:system-ui,sans-serif;";
+    box.id = "lsUnifiedStudioV2";
+    box.style.cssText = "padding:14px;border-radius:14px;background:#FBF7F2;border:1px solid #E5D5C5;color:#1F1B18;font-family:system-ui,sans-serif;";
     box.innerHTML = `
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
-        <strong style="color:#7B1E2B;font-size:13px;">AI Professor Studio (Indian Neural Voices)</strong>
-        <span style="font-size:11px;color:#5F554E;">EN • TE • HI</span>
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;margin-bottom:10px;">
+        <div>
+          <div style="font-size:11px;font-weight:700;color:#7B1E2B;letter-spacing:.04em;text-transform:uppercase;">Law Studyes Audio Studio v2</div>
+          <div id="lsV2Topic" style="font-size:14px;font-weight:700;color:#1F1B18;margin-top:2px;"></div>
+        </div>
+        <span style="font-size:11px;padding:3px 8px;border-radius:999px;background:#7B1E2B;color:#fff;font-weight:600;white-space:nowrap;">EN • TE • HI</span>
       </div>
-      <div id="lsVoiceGrid" style="display:grid;grid-template-columns:1fr 1fr;gap:5px;margin-bottom:8px;"></div>
-      <div style="display:flex;gap:6px;margin-bottom:8px;">
-        <button type="button" id="lsProfPlay" style="flex:1;padding:7px;border-radius:8px;border:none;background:#7B1E2B;color:#fff;font-weight:600;font-size:12px;cursor:pointer;">Play AI Lecture</button>
-        <button type="button" id="lsProfStop" style="padding:7px 12px;border-radius:8px;border:1px solid #D6C3B3;background:#fff;color:#1F1B18;font-size:12px;cursor:pointer;">Stop</button>
-      </div>
-      <div style="display:flex;gap:4px;margin-bottom:6px;flex-wrap:wrap;">
-        <button type="button" class="lsQuickQ" data-q="Explain this topic simply for LL.B. exams" style="padding:4px 8px;border-radius:999px;border:1px solid #D6C3B3;background:#fff;font-size:11px;cursor:pointer;">Explain Simply</button>
-        <button type="button" class="lsQuickQ" data-q="List key landmark cases and sections for this topic" style="padding:4px 8px;border-radius:999px;border:1px solid #D6C3B3;background:#fff;font-size:11px;cursor:pointer;">Landmark Cases</button>
-        <button type="button" class="lsQuickQ" data-q="Give a short exam memory summary" style="padding:4px 8px;border-radius:999px;border:1px solid #D6C3B3;background:#fff;font-size:11px;cursor:pointer;">Exam Tip</button>
-      </div>
-      <div style="display:flex;gap:6px;">
-        <input id="lsProfQ" placeholder="Ask AI Professor a doubt..." style="flex:1;padding:7px;border-radius:8px;border:1px solid #D6C3B3;background:#fff;color:#1F1B18;font-size:12px;" />
-        <button type="button" id="lsProfAsk" style="padding:7px 12px;border-radius:8px;border:none;background:#1F1B18;color:#fff;font-weight:600;font-size:12px;cursor:pointer;">Ask</button>
-      </div>
-      <div id="lsProfAns" style="margin-top:8px;font-size:12px;line-height:1.45;max-height:180px;overflow:auto;white-space:pre-wrap;color:#3B332E;"></div>
-    `;
-    host.appendChild(box);
 
-    const grid = box.querySelector("#lsVoiceGrid");
+      <div id="lsV2Status" style="font-size:12px;padding:7px 10px;border-radius:8px;background:#fff;border:1px solid #E5D5C5;color:#5F554E;margin-bottom:10px;">Ready — pick a voice and tap Play Lecture or an AI Mode below.</div>
+
+      <div style="display:grid;grid-template-columns:2fr 1fr 1fr;gap:6px;margin-bottom:8px;">
+        <button type="button" id="lsV2Play" style="padding:9px;border-radius:10px;border:none;background:#7B1E2B;color:#fff;font-weight:700;font-size:13px;cursor:pointer;">Play Lecture</button>
+        <button type="button" id="lsV2Pause" style="padding:9px;border-radius:10px;border:1px solid #D6C3B3;background:#fff;color:#1F1B18;font-weight:600;font-size:12px;cursor:pointer;">Pause</button>
+        <button type="button" id="lsV2Stop" style="padding:9px;border-radius:10px;border:1px solid #D6C3B3;background:#fff;color:#1F1B18;font-weight:600;font-size:12px;cursor:pointer;">Stop</button>
+      </div>
+
+      <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:10px;">
+        <button type="button" id="lsV2Loop" style="padding:5px 10px;border-radius:8px;border:1px solid #D6C3B3;background:#fff;font-size:11px;font-weight:600;cursor:pointer;">Loop: OFF</button>
+        <button type="button" id="lsV2Speed" style="padding:5px 10px;border-radius:8px;border:1px solid #D6C3B3;background:#fff;font-size:11px;font-weight:600;cursor:pointer;">Speed: 1.0x</button>
+        <button type="button" id="lsV2Sleep" style="padding:5px 10px;border-radius:8px;border:1px solid #D6C3B3;background:#fff;font-size:11px;font-weight:600;cursor:pointer;">Sleep: OFF</button>
+        <label style="padding:5px 10px;border-radius:8px;border:1px solid #D6C3B3;background:#fff;font-size:11px;font-weight:600;cursor:pointer;margin-left:auto;">
+          Import Audio <input id="lsV2File" type="file" accept="audio/*" style="display:none;" />
+        </label>
+      </div>
+
+      <div style="font-size:11px;font-weight:700;color:#5F554E;margin-bottom:5px;">Indian Neural Voice (6 Voices)</div>
+      <div id="lsV2Voices" style="display:grid;grid-template-columns:1fr 1fr;gap:5px;margin-bottom:10px;"></div>
+
+      <div style="font-size:11px;font-weight:700;color:#5F554E;margin-bottom:5px;">AI Professor Modes (Gemini)</div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:5px;margin-bottom:8px;">
+        <button type="button" class="lsV2Mode" data-mode="explain" style="padding:7px;border-radius:8px;border:1px solid #D6C3B3;background:#fff;font-size:12px;font-weight:600;cursor:pointer;">Explain Simply</button>
+        <button type="button" class="lsV2Mode" data-mode="podcast" style="padding:7px;border-radius:8px;border:1px solid #D6C3B3;background:#fff;font-size:12px;font-weight:600;cursor:pointer;">2-Host Podcast</button>
+        <button type="button" class="lsV2Mode" data-mode="cases" style="padding:7px;border-radius:8px;border:1px solid #D6C3B3;background:#fff;font-size:12px;font-weight:600;cursor:pointer;">Landmark Cases</button>
+        <button type="button" class="lsV2Mode" data-mode="exam_tip" style="padding:7px;border-radius:8px;border:1px solid #D6C3B3;background:#fff;font-size:12px;font-weight:600;cursor:pointer;">Exam Tip</button>
+      </div>
+
+      <div style="display:flex;gap:6px;margin-bottom:8px;">
+        <input id="lsV2Q" placeholder="Ask AI Professor any doubt..." style="flex:1;padding:8px;border-radius:8px;border:1px solid #D6C3B3;background:#fff;color:#1F1B18;font-size:12px;" />
+        <button type="button" id="lsV2Ask" style="padding:8px 14px;border-radius:8px;border:none;background:#1F1B18;color:#fff;font-weight:700;font-size:12px;cursor:pointer;">Ask</button>
+      </div>
+
+      <div id="lsV2AnsWrap" style="display:none;background:#fff;border:1px solid #E5D5C5;border-radius:10px;padding:10px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+          <strong id="lsV2AnsTitle" style="font-size:12px;color:#7B1E2B;">AI Professor</strong>
+          <button type="button" id="lsV2ReadAi" style="padding:4px 9px;border-radius:999px;border:none;background:#7B1E2B;color:#fff;font-size:11px;font-weight:600;cursor:pointer;">Read Aloud</button>
+        </div>
+        <div id="lsV2Ans" style="font-size:12.5px;line-height:1.5;max-height:210px;overflow:auto;white-space:pre-wrap;color:#1F1B18;"></div>
+      </div>
+    `;
+    bodyHost.appendChild(box);
+    box.querySelector("#lsV2Topic").textContent = getCtx().topic;
+
+    const statusEl = box.querySelector("#lsV2Status");
+    const setStatus = m => { statusEl.textContent = m; };
+    const vGrid = box.querySelector("#lsV2Voices");
     const renderVoices = () => {
-      grid.innerHTML = "";
+      vGrid.innerHTML = "";
       voices.forEach((v, i) => {
         const b = document.createElement("button");
         b.type = "button";
         b.textContent = shortLabels[i] || v.label;
-        const active = i === activeVoiceIdx;
-        b.style.cssText = `padding:6px;border-radius:8px;font-size:11px;font-weight:600;cursor:pointer;border:1px solid ${active ? "#7B1E2B" : "#D6C3B3"};background:${active ? "#7B1E2B" : "#fff"};color:${active ? "#fff" : "#1F1B18"};`;
-        b.onclick = () => { activeVoiceIdx = i; renderVoices(); };
-        grid.appendChild(b);
+        const on = i === voiceIdx;
+        b.style.cssText = `padding:6px;border-radius:8px;font-size:11px;font-weight:600;cursor:pointer;border:1px solid ${on ? "#7B1E2B" : "#D6C3B3"};background:${on ? "#7B1E2B" : "#fff"};color:${on ? "#fff" : "#1F1B18"};`;
+        b.onclick = () => { voiceIdx = i; renderVoices(); setStatus("Selected voice: " + b.textContent); };
+        vGrid.appendChild(b);
       });
     };
     renderVoices();
 
-    const getCtx = () => {
-      const h = document.querySelector("h1")?.textContent?.trim() || document.title;
-      const body = (document.querySelector("main") || document.body).innerText.slice(0, 1800);
-      const tid = h.replace(/^\d+\.\s*/, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60);
-      return { topic: h, tid, excerpt: body };
+    box.querySelector("#lsV2Play").onclick = async () => {
+      const v = voices[voiceIdx] || voices[0];
+      const ctx = getCtx();
+      setStatus("Loading " + (shortLabels[voiceIdx] || v.label) + "...");
+      const res = await window.IndicLecturePlayer.play({ topicId: ctx.tid, lang: v.lang, voice: v.id, rate, loop: loopOn, fallbackText: ctx.excerpt });
+      setStatus(res.engine === "indic-neural-mp3" ? "Playing Studio Neural MP3: " + (shortLabels[voiceIdx] || v.label) : "Playing Lecture (" + (shortLabels[voiceIdx] || v.label) + ")");
     };
 
-    const ansBox = box.querySelector("#lsProfAns");
-    box.querySelector("#lsProfStop").onclick = () => { window.IndicLecturePlayer?.stop(); ansBox.textContent = "Stopped."; };
-    box.querySelector("#lsProfPlay").onclick = async () => {
-      const v = voices[activeVoiceIdx] || voices[0];
-      const ctx = getCtx();
-      ansBox.textContent = "Loading " + v.label + "...";
-      const res = await window.IndicLecturePlayer.play({ topicId: ctx.tid, lang: v.lang, voice: v.id, fallbackText: ctx.excerpt });
-      ansBox.textContent = res.engine === "indic-neural-mp3" ? "Playing AI Neural Lecture: " + v.label : "Playing fallback voice (" + v.label + ")";
+    const pauseBtn = box.querySelector("#lsV2Pause");
+    pauseBtn.onclick = () => {
+      const a = window.IndicLecturePlayer?.audio;
+      if (a && a.src && !a.paused) { a.pause(); pauseBtn.textContent = "Resume"; setStatus("Paused."); }
+      else if (a && a.src && a.paused) { a.play(); pauseBtn.textContent = "Pause"; setStatus("Resumed."); }
+      else if ("speechSynthesis" in window) {
+        if (window.speechSynthesis.paused) { window.speechSynthesis.resume(); pauseBtn.textContent = "Pause"; setStatus("Resumed."); }
+        else { window.speechSynthesis.pause(); pauseBtn.textContent = "Resume"; setStatus("Paused."); }
+      }
     };
 
-    const runAsk = async (qText) => {
-      const v = voices[activeVoiceIdx] || voices[0];
+    box.querySelector("#lsV2Stop").onclick = () => { window.IndicLecturePlayer?.stop(); pauseBtn.textContent = "Pause"; setStatus("Stopped."); };
+
+    const loopBtn = box.querySelector("#lsV2Loop");
+    loopBtn.onclick = () => {
+      loopOn = !loopOn;
+      window.IndicLecturePlayer?.setLoop(loopOn);
+      loopBtn.textContent = "Loop: " + (loopOn ? "ON" : "OFF");
+      loopBtn.style.background = loopOn ? "#7B1E2B" : "#fff";
+      loopBtn.style.color = loopOn ? "#fff" : "#1F1B18";
+    };
+
+    const speeds = [0.85, 1.0, 1.25, 1.5];
+    const spdBtn = box.querySelector("#lsV2Speed");
+    spdBtn.onclick = () => {
+      rate = speeds[(speeds.indexOf(rate) + 1) % speeds.length];
+      window.IndicLecturePlayer?.setSpeed(rate);
+      spdBtn.textContent = "Speed: " + rate.toFixed(2).replace(/0$/, "") + "x";
+    };
+
+    const sleeps = [0, 15, 30];
+    const slpBtn = box.querySelector("#lsV2Sleep");
+    slpBtn.onclick = () => {
+      sleepMins = sleeps[(sleeps.indexOf(sleepMins) + 1) % sleeps.length];
+      window.IndicLecturePlayer?.setSleepTimer(sleepMins);
+      slpBtn.textContent = "Sleep: " + (sleepMins ? sleepMins + "m" : "OFF");
+    };
+
+    box.querySelector("#lsV2File").onchange = e => {
+      const file = e.target.files?.[0];
+      if (!file || !window.IndicLecturePlayer?.audio) return;
+      window.IndicLecturePlayer.stop();
+      const a = window.IndicLecturePlayer.audio;
+      a.src = URL.createObjectURL(file);
+      a.playbackRate = rate;
+      a.loop = loopOn;
+      a.play();
+      setStatus("Playing imported audio: " + file.name);
+    };
+
+    const ansWrap = box.querySelector("#lsV2AnsWrap");
+    const ansTitle = box.querySelector("#lsV2AnsTitle");
+    const ansEl = box.querySelector("#lsV2Ans");
+    const runAi = async (mode, label, qText = "") => {
+      const v = voices[voiceIdx] || voices[0];
       const ctx = getCtx();
-      ansBox.textContent = "Thinking...";
+      ansWrap.style.display = "block";
+      ansTitle.textContent = label + " (" + v.lang.toUpperCase() + ")";
+      ansEl.textContent = "Thinking...";
+      setStatus("AI Professor generating " + label + "...");
       try {
         const r = await fetch("https://law-studyes.vercel.app/api/ask-professor", {
           method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ topic: ctx.topic, question: qText, lang: v.lang, excerpt: ctx.excerpt })
+          body: JSON.stringify({ topic: ctx.topic, mode, question: qText, lang: v.lang, excerpt: ctx.excerpt })
         });
         const d = await r.json();
-        ansBox.textContent = d.answer || d.error || "Could not load explanation.";
-      } catch { ansBox.textContent = "Offline or network error."; }
+        lastAiText = d.answer || "";
+        ansEl.textContent = d.answer || d.error || "Could not load explanation.";
+        setStatus(d.answer ? "Ready — tap Read Aloud to listen." : "Error from AI Professor.");
+      } catch { ansEl.textContent = "Offline or network error."; setStatus("Network error."); }
     };
 
-    box.querySelector("#lsProfAsk").onclick = () => runAsk(box.querySelector("#lsProfQ").value.trim() || "Explain this topic simply for LL.B. exams");
-    box.querySelectorAll(".lsQuickQ").forEach(b => { b.onclick = () => runAsk(b.dataset.q); });
+    box.querySelectorAll(".lsV2Mode").forEach(b => { b.onclick = () => runAi(b.dataset.mode, b.textContent); });
+    box.querySelector("#lsV2Ask").onclick = () => {
+      const q = box.querySelector("#lsV2Q").value.trim();
+      runAi(q ? "custom" : "explain", q ? "AI Doubt Answer" : "Explain Simply", q);
+    };
+    box.querySelector("#lsV2ReadAi").onclick = async () => {
+      if (!lastAiText) return;
+      const v = voices[voiceIdx] || voices[0];
+      await window.IndicLecturePlayer.play({ topicId: "__ai_live__", lang: v.lang, voice: v.id, rate, loop: false, fallbackText: lastAiText });
+      setStatus("Reading AI Professor response aloud (" + (shortLabels[voiceIdx] || v.label) + ")");
+    };
     return true;
   }
 
-  function cleanStatusBar() {
-    const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-    let n;
-    while ((n = w.nextNode())) {
-      if (n.nodeValue && /Device TTS|EN\s*\?/.test(n.nodeValue)) {
-        n.nodeValue = n.nodeValue
-          .replace(/\s*\?\s*Device TTS/g, " • Device TTS")
-          .replace(/EN\s*\?\s*\?/g, "EN ✓ •")
-          .replace(/TE\s*\?\s*\?/g, "TE ✓ •")
-          .replace(/HI\s*\?/g, "HI ✓");
-      }
-    }
-  }
-
-  if (!mountInsidePlayer()) {
-    const obs = new MutationObserver(() => { cleanStatusBar(); mountInsidePlayer(); });
-    obs.observe(document.body, { childList: true, subtree: true });
-  }
-  setInterval(cleanStatusBar, 800);
+  const obs = new MutationObserver(() => mountUnifiedStudio());
+  obs.observe(document.body, { childList: true, subtree: true });
+  mountUnifiedStudio();
 })();
