@@ -1,11 +1,11 @@
 {
-  "dbVersion": "2026.12.05.0812",
+  "dbVersion": "2026.12.13.0447",
   "totalSubjects": 6,
   "totalNotes": 593,
-  "totalVisuals": 3429,
-  "totalVisualsTe": 2631,
-  "mermaidDiagrams": 3092,
+  "totalVisuals": 3243,
+  "totalVisualsTe": 2445,
+  "mermaidDiagrams": 2720,
   "tables": 2170,
   "images": 0,
-  "updatedAt": "2026-12-05T08:12:36.307173+00:00"
+  "updatedAt": "2026-12-13T04:47:24.746343+00:00"
 }
