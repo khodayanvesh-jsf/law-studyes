@@ -1,5 +1,5 @@
 {
-  "dbVersion": "2026.12.29.2017",
+  "dbVersion": "2026.12.30.0658",
   "totalSubjects": 6,
   "totalNotes": 593,
   "totalVisuals": 3243,
@@ -7,5 +7,5 @@
   "mermaidDiagrams": 2720,
   "tables": 2170,
   "images": 0,
-  "updatedAt": "2026-12-29T20:17:10.111995+00:00"
+  "updatedAt": "2026-12-30T06:58:12.888362+00:00"
 }
